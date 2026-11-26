@@ -1,23 +1,29 @@
 # Backend · Sistema de reservas del Complejo ATEP
 
-API REST en ASP.NET Core (.NET 10) con Entity Framework Core y MySQL 8. Implementa el **DER v6 del
+API REST en ASP.NET Core (.NET 10) con Entity Framework Core y MySQL 8. Implementa el **DER v7 del
 grupo** (25/11/2026) y las reglas de negocio del relevamiento.
 
-**Estado.** La base está completa (10 tablas) y la API cubre todos los requisitos de esta versión, RF01 a
-RF19 y RF23:
+**Estado.** La base está completa (15 tablas) y la API cubre todos los requisitos de esta versión, RF01 a
+RF21 y RF23 a RF27:
+
+- **Inicio de sesión y permisos:** cada persona entra con su usuario y su clave, y solo puede hacer lo
+  que permite su perfil (RN19, RN25, RN26).
+- **Empleados, usuarios y perfiles:** alta con domicilio, baja lógica y reparto de permisos.
 
 - **Espacios:** CRUD completo, que es el ejemplo a copiar.
 - **Clientes:** CRUD con su domicilio, búsqueda por DNI y por nombre (RN08, RN11).
-- **Tarifas y medios de pago:** lista de precios, una tarifa por espacio y condición, y medios de pago con baja lógica.
+- **Tarifas y medios de pago:** lista de precios, una tarifa vigente por espacio y condición con su
+  historial (RN27), y medios de pago con baja lógica.
 - **Reservas:** alta, calendario, modificación y cancelación (RN01, RN03, RN05, RN06, RN07, RN09, RN10,
   RN17, RN20, RN21, RN23), y las actividades del gremio, sin cargo (RN24).
 - **Turnos fijos de las canchas:** alta, consulta y baja. Cada semana es una reserva que se paga cuando
   juegan (RN22).
 - **Pagos:** la seña, desde un mínimo, y el saldo, con uno o varios medios por pago (RN05, RN15).
 
-**Quién la usa.** Una sola persona de la administración del complejo, en una computadora, así que no
-hay sitio web ni perfiles: lo confirmó el complejo el 20/11/2026. Tampoco hay login (A3 en
-[`docs/supuestos.md`](../docs/supuestos.md)). Lo que falta está en [Lo que sigue](#lo-que-sigue).
+**Quién la usa.** Hoy, una persona de la administración del complejo, en una computadora: no hay sitio
+web (lo confirmó el complejo el 20/11/2026). Igual, quien la usa entra con su usuario y su clave, porque
+la persona puede cambiar y hay que saber quién registró cada reserva, cada pago, cada turno fijo y cada
+precio (RN25, pedido de la cátedra el 25/11/2026). Lo que falta está en [Lo que sigue](#lo-que-sigue).
 
 Varias reglas están programadas sin que el complejo las haya confirmado. Están listadas, con el lugar
 donde se cambia cada una, en [`docs/supuestos.md`](../docs/supuestos.md).
@@ -50,6 +56,16 @@ dotnet user-secrets set "ConnectionStrings:AtepReservas" "Server=localhost;Port=
 > `user-secrets` la guarda en tu usuario de Windows, fuera del repositorio, y la API la lee sola cuando
 > corre en modo desarrollo. En Visual Studio es clic derecho en el proyecto → *Administrar secretos de usuario*.
 
+Con el mismo comando se carga la clave con la que la API firma los tokens de sesión. Inventá una frase
+de al menos 32 caracteres; no es la de ningún usuario:
+
+```bash
+dotnet user-secrets set "Jwt:Clave" "una-frase-larga-que-solo-conoce-esta-compu-2026"
+```
+
+> Si te la olvidás, la API arranca igual en modo desarrollo: inventa una clave cada vez que arranca y
+> lo avisa en la consola. La única diferencia es que, al reiniciarla, hay que volver a iniciar sesión.
+
 ## Paso 3 · Levantar la API
 
 ```bash
@@ -64,6 +80,16 @@ Abrí http://localhost:5080/swagger. La primera vez tarda un poco porque descarg
 
 Si aparece `Access denied for user 'root'`, revisá el paso 2. Si aparece `Unknown database`, el paso 1.
 
+**Iniciar sesión en Swagger.** Todo pide haber iniciado sesión, salvo el login:
+
+1. Abrí `POST /api/auth/login`, *Try it out*, y mandá `{ "nombreUsuario": "admin", "clave": "Admin.2026" }`.
+2. Copiá el `token` de la respuesta (sin las comillas).
+3. Tocá **Authorize**, arriba a la derecha, pegalo y confirmá. Desde ahí Swagger lo manda en cada pedido.
+
+Los usuarios de los datos iniciales son `admin` (perfil Administrador, clave `Admin.2026`) y
+`administrativo` (perfil Administrativo, clave `Atep.2026`). Son de prueba: en el complejo, cada persona
+tiene el suyo.
+
 ## Paso 4 · Recorrer el sistema a mano
 
 Abrí `AtepReservas.Api/AtepReservas.Api.http` y mandá los pedidos en orden, con la base recién creada.
@@ -71,6 +97,7 @@ Las fechas van en hora local y sin `Z` al final, por ejemplo `"2027-04-10T20:00:
 
 | # | Pedido | Qué tenés que ver | Regla |
 | --- | --- | --- | --- |
+| 0 | Iniciar sesión como `admin` | 200 con el token. El archivo lo guarda en `{{token}}` y lo manda en todos los pedidos | RN25 |
 | 1-2 | Espacios y quinchos libres | Los 7 espacios, y los dos quinchos libres el 10/04/2027 | — |
 | 3 | Reserva de Juan en el Quincho 1 | 201, `Pendiente`, monto $150.000 y seña mínima $50.000. Todavía no guarda la fecha | RN05, RN06, RN07, RN15 |
 | 4 | Juan deja $75.000 de seña: $50.000 en efectivo y $25.000 por transferencia | Un pago con dos detalles; la reserva pasa a `Confirmada` y recién ahí ocupa el quincho | RN05, RN06, RN15 |
@@ -84,7 +111,7 @@ Las fechas van en hora local y sin `Z` al final, por ejemplo `"2027-04-10T20:00:
 | 15-16 | Buscar clientes | «gomez», sin tilde, encuentra a Gómez | — |
 | 17-20 | Registrar clientes | 201 con su domicilio; DNI repetido (409); afiliado sin número (400); DNI con puntos (400) | RN08 |
 | 21-23 | Modificar y eliminar | No deja eliminar a María, que tiene reservas (409) | RN11 |
-| 24-27 | Tarifas | Al subir la tarifa de afiliados del salón, la reserva de ejemplo, que tiene la seña pero no el total, pasa a $400.000 | RN07, RN21 |
+| 24-27 bis | Tarifas | Al subir la tarifa de afiliados del salón, la reserva de ejemplo, que tiene la seña pero no el total, pasa a $400.000; el precio anterior queda en el historial | RN07, RN21, RN27 |
 | 28-30 | Espacio sin tarifa | Sin tarifa para su condición, Juan no puede reservar la cancha de pádel (422) | RN07 |
 | 31-34 | Medios de pago | Un medio dado de baja no se acepta en un pago nuevo (422) | — |
 | 35-37 | Canchas | 201 `Confirmada` sin seña y $100.000 por dos horas; la que se pisa da 409; al alargarla a tres horas pasa a $150.000 | RN01, RN07, RN20 |
@@ -94,6 +121,10 @@ Las fechas van en hora local y sin `Z` al final, por ejemplo `"2027-04-10T20:00:
 | 41-42 | Turno fijo de pádel, los martes de 21 a 22 | 201 con las semanas reservadas; cada una es una reserva confirmada de $25.000 | RN22 |
 | 43-44 | Un martes no van; el siguiente pagan | La semana cancelada no se cobra; la siguiente queda pagada | RN22 |
 | 45-46 | Dejan de venir | La baja cancela las semanas que vienen, salvo la que ya pagaron | RN22 |
+| 47-49 | Quién inició sesión, clave incorrecta y sin token | Tu usuario con sus permisos; 401 `CREDENCIALES`; 401 `SESION` | RN25 |
+| 50-52 | Usuarios, empleados y perfiles | Una empleada nueva y su usuario, con el perfil Administrativo | RN19, RN25 |
+| 53-55 | El administrativo y las tarifas | 403 `PERMISO` al cambiar un precio; después de darle el permiso a su perfil, el mismo pedido pasa | RN12, RN19 |
+| 56-57 | Baja de un usuario y cambio de clave | 204. El usuario dado de baja ya no puede entrar | RN26 |
 
 Juan no es afiliado (RN08), por eso paga la tarifa de no afiliado del quincho ($150.000). Para
 confirmarla deja una seña de al menos $50.000; cuánto, lo decide él (RN15). En las canchas paga por hora
@@ -107,8 +138,8 @@ Con la base recién creada y la API andando, en otra terminal y desde la raíz d
 dotnet run --project tests/PruebasApi
 ```
 
-Son 118 casos que recorren todo lo anterior y, además, mandan pedidos simultáneos. Tiene que terminar
-con `Resultado: 118 de 118 casos aprobados.` El detalle está en [`tests/README.md`](../tests/README.md).
+Son 161 casos que recorren todo lo anterior y, además, mandan pedidos simultáneos. Tiene que terminar
+con `Resultado: 161 de 161 casos aprobados.` El detalle está en [`tests/README.md`](../tests/README.md).
 
 > **Para qué sirven.** Cada vez que cambies algo, corrélas antes de subir: si un cambio rompe una regla
 > que ya andaba, el caso de esa regla falla y te dice cuál es.
@@ -117,23 +148,31 @@ con `Resultado: 118 de 118 casos aprobados.` El detalle está en [`tests/README.
 
 | Módulo | Pedidos |
 | --- | --- |
+| Inicio de sesión | `POST /api/auth/login` (el único sin token) · `GET /api/auth/yo` · `PUT /api/auth/clave` |
 | Espacios | `GET` `POST /api/espacios` · `GET` `PUT` `DELETE /api/espacios/{id}` · `GET /api/espacios/disponibles` |
 | Clientes | `GET` `POST /api/clientes` · `GET` `PUT` `DELETE /api/clientes/{id}` |
-| Tarifas | `GET /api/tarifas` · `GET /api/espacios/{id}/tarifas` · `PUT` `DELETE /api/espacios/{id}/tarifas/{condicion}` |
+| Tarifas | `GET /api/tarifas` · `GET /api/espacios/{id}/tarifas` · `GET /api/espacios/{id}/tarifas/historial` · `PUT` `DELETE /api/espacios/{id}/tarifas/{condicion}` |
 | Reservas | `GET` `POST /api/reservas` · `GET` `PUT` `DELETE /api/reservas/{id}` |
 | Turnos fijos | `GET` `POST /api/turnos-fijos` · `GET` `DELETE /api/turnos-fijos/{id}` · sus semanas: `GET /api/reservas?idTurnoFijo={id}` |
 | Pagos | `GET` `POST /api/reservas/{id}/pagos` |
 | Medios de pago | `GET` `POST /api/tipos-pago` · `GET` `PUT` `DELETE /api/tipos-pago/{id}` |
+| Empleados | `GET` `POST /api/empleados` · `GET` `PUT` `DELETE /api/empleados/{id}` |
+| Usuarios | `GET` `POST /api/usuarios` · `GET` `PUT` `DELETE /api/usuarios/{id}` · `PUT /api/usuarios/{id}/clave` |
+| Perfiles y permisos | `GET` `POST /api/perfiles` · `PUT /api/perfiles/{id}/permisos` · `GET /api/permisos` |
+
+Consultar solo pide haber iniciado sesión. Lo que registra, cambia o da de baja algo pide además un
+permiso de su perfil: por ejemplo, `PUT /api/espacios/{id}/tarifas/{condicion}` pide `TARIFAS_GESTIONAR`.
+Empleados, usuarios y perfiles piden `USUARIOS_GESTIONAR`, también para consultar.
 
 Qué requisito cumple cada pedido está en [`docs/requisitos.md`](../docs/requisitos.md).
 
 ## Cómo está armado
 
 ```
-pedido HTTP ──► Controller ──► Service ──► AtepDbContext (EF Core) ──► MySQL
-                    ▲              │
-                    │              └─ si una regla no se cumple: throw new ReglaNegocioException("RN01", ...)
-                    └─ ManejadorDeErrores la convierte en un 409/422 con { "regla": "RN01", "detail": "..." }
+pedido HTTP ──► Autenticación ──► Autorización ──► Controller ──► Service ──► AtepDbContext (EF Core) ──► MySQL
+                 ¿token válido?    ¿su perfil tiene      ▲              │
+                 si no: 401        el permiso?           │              └─ si una regla no se cumple: throw new ReglaNegocioException("RN01", ...)
+                                   si no: 403            └─ ManejadorDeErrores la convierte en un 409/422 con { "regla": "RN01", "detail": "..." }
 ```
 
 | Carpeta | Qué hay | Regla de oro |
@@ -144,10 +183,14 @@ pedido HTTP ──► Controller ──► Service ──► AtepDbContext (EF C
 | `Services/` | Las reglas de negocio, cada una con su código RN. | Acá se decide todo. |
 | `Controllers/` | Solo HTTP: ruta, parámetros y código de respuesta. | Sin reglas y sin try/catch. |
 | `Errors/` | Las excepciones de negocio y el manejador que las traduce a HTTP. | — |
+| `Seguridad/` | El token, los permisos y quién hizo el pedido (`UsuarioActual`). | Los permisos se piden en el controller con `[Authorize(Policy = Permisos.X)]`. |
 
 Los códigos de respuesta siguen un criterio fijo:
 
 - **400:** los datos vienen mal cargados.
+- **401:** no inició sesión, el token venció o no es válido, o el usuario está dado de baja (`"regla": "SESION"`);
+  en el login, usuario o clave incorrectos (`"regla": "CREDENCIALES"`).
+- **403:** inició sesión, pero su perfil no tiene el permiso (`"regla": "PERMISO"`).
 - **404:** lo que se pide no existe.
 - **409:** choca con lo que ya está guardado (superposición, duplicado, reserva ya cancelada).
 - **422:** los datos están bien, pero una regla no lo permite (capacidad, falta de tarifa, saldo).
@@ -201,6 +244,22 @@ Abrí `Services/ReservaService.cs` en el método `CrearAsync` y seguilo con esta
    `reserva_espacio`, y `CommitAsync()` los confirma y libera el bloqueo. Si en cualquier paso anterior
    se lanzó una excepción, la transacción se deshace sola.
 
+### Cómo funciona el inicio de sesión
+
+1. **Login.** `AuthService.IniciarSesionAsync` busca el usuario y compara la clave con
+   `PasswordHasher`: calcula el hash de lo que escribiste, con la misma sal, y lo compara con el guardado.
+   La clave nunca se guarda ni se puede recuperar; si alguien la olvida, un administrador le pone otra
+   (`PUT /api/usuarios/{id}/clave`). Si el usuario no existe o la clave no coincide, el mensaje es el
+   mismo, para no revelar qué usuarios hay.
+2. **Token.** Si coincide, `GeneradorDeToken` arma un JWT: un texto con el id del usuario, su nombre y
+   su perfil, firmado con `Jwt:Clave` y con vencimiento a las 8 horas. Quien lo modifique rompe la firma.
+3. **Cada pedido.** El front manda el token en el encabezado `Authorization: Bearer ...`. La API revisa
+   la firma y el vencimiento, y después `EventosDeSesion` busca en la base si el usuario y su empleado
+   siguen activos y qué permisos tiene su perfil. Por eso una baja o un cambio de permisos valen desde el
+   pedido siguiente, sin esperar a que el token venza.
+4. **Quién lo hizo.** Los services piden `UsuarioActual.Id` y lo guardan en `id_usuario_registro`: así
+   cada reserva, pago, turno fijo y precio dice quién lo registró (RN25).
+
 Los pagos siguen la misma idea en `PagoService.RegistrarAsync`: se bloquea la reserva para que dos pagos
 simultáneos no superen el saldo (caso SIM-04), y se guarda un `PAGO` con un `DETALLE_PAGO` por cada
 medio usado. Hay un control más: como una reserva pendiente no guarda la fecha, otra pudo confirmarse
@@ -242,12 +301,14 @@ todo en el mismo *pull request*.
 | **Pasar las reservas** | Cargar las reservas que vienen, que hoy están anotadas en el complejo (solo esas: C5). Van como cualquier reserva, y su seña como un pago con su número de ticket. |
 | **Datos reales** | Reemplazar lo marcado `[PRUEBA]` en `02_datos_iniciales.sql`: espacios, capacidades y tarifas del complejo. |
 | **Alcance** | Definir si hay pantallas y qué pasa con WhatsApp (A1 y A2 en `docs/supuestos.md`), y actualizar el README principal. Si hay pantallas, son para la administración en una computadora, no un sitio web. |
+| **Pantallas** | Empiezan por el login: guardan el token y lo mandan en cada pedido. `GET /api/auth/yo` devuelve los permisos del usuario, para mostrar solo los botones que puede usar. La API ya acepta pedidos desde los orígenes de `Front:Origenes`, en `appsettings.json` (CORS). |
+| **Permisos reales** | Preguntarle al complejo quién va a usar el sistema y quién carga los precios (C18). Se cambia sin programar, con `PUT /api/perfiles/{id}/permisos`. |
 
 ## Decisiones técnicas
 
 - **.NET 10** (LTS) con **EF Core 9** a través de **Pomelo 9.0.0**, el proveedor de MySQL más usado.
   Pomelo todavía no tiene una versión para EF Core 10, y EF Core 9 funciona en .NET 10.
-- Las tablas y columnas son las del DER v6. Además del DER, la base agrega restricciones (`CHECK`,
+- Las tablas y columnas son las del DER v7. Además del DER, la base agrega restricciones (`CHECK`,
   `UNIQUE`) que no cambian el modelo: solo impiden datos inválidos. Están listadas en `database/README.md`.
 - RN06 no necesita una columna nueva: una reserva pendiente no ocupa la fecha, así que el estado
   alcanza. Para no acumular pendientes que nadie va a pagar, a las 72 horas desde `fecha_registro`
@@ -257,10 +318,17 @@ todo en el mismo *pull request*.
   adelantado (52 semanas, C16). Así la superposición, el calendario, los pagos y los cambios de precio
   (RN21) funcionan igual que en cualquier reserva, sin código aparte. `ExtenderAsync` va sumando las
   semanas nuevas a medida que pasa el tiempo.
-- Sin login (A3 en `docs/supuestos.md`): el sistema lo usa una sola persona en una computadora. Si otra
-  materia lo pide, revertir el commit «Saca el login: el sistema lo usa una sola persona» devuelve la
-  tabla `usuario`, sin perfiles.
+- **Sesión con token JWT**, y no con cookie, porque las pantallas van a ser una aplicación aparte que
+  llama a la API. El token no lleva los permisos: se leen de la base en cada pedido, así un cambio de
+  perfil o una baja valen en el momento (RN26).
+- **Permisos por código, perfiles en la base.** Los permisos son fijos (los usa el código: `Permisos.cs`)
+  y se reparten entre perfiles desde la API, sin programar (C18). Un perfil no hereda de otro (S7).
+- **Nadie se deja afuera solo:** no se puede dar de baja el propio usuario, cambiar el propio perfil ni
+  quitarle al propio perfil `USUARIOS_GESTIONAR`.
+- **Historial de tarifas** (RN27): cambiar un precio cierra el vigente (`fecha_hasta` = ayer) y agrega
+  otro desde hoy, en la misma transacción. La base asegura que haya uno solo vigente por espacio y
+  condición, con un `UNIQUE` sobre una columna calculada (`vigente`).
 
-Una consecuencia del DER para tener en cuenta: como `RESERVA_ESPACIO` no guarda el precio de cada
-espacio y `TARIFA` guarda solo el precio actual, de una reserva vieja se conoce el total
-(`monto_total`), pero no cuánto se cobró por cada espacio.
+Una consecuencia del DER para tener en cuenta: `RESERVA_ESPACIO` no guarda el precio de cada espacio.
+De una reserva vieja se conoce el total (`monto_total`), y con el historial de `TARIFA` se sabe cuánto
+valía cada espacio en cada fecha, pero no cuánto se cobró exactamente por cada uno.

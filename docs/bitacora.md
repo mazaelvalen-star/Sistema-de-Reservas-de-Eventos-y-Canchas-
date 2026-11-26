@@ -170,3 +170,39 @@ una sola persona de la administración, en una computadora.
 - Las preguntas nuevas de `supuestos.md`, la de WhatsApp incluida (A2).
 - Cargar las reservas que vienen, que hoy están anotadas en el complejo.
 - Reemplazar los datos de prueba por los reales del complejo.
+
+## Revisión de la cátedra: vuelven los usuarios · 25/11/2026
+
+**Objetivo.** La docente revisó el DER y pidió que el empleado que usa el sistema esté registrado y
+entre con su usuario y su clave, aunque hoy sea una sola persona: puede cambiar, y hay que saber quién
+hizo cada cosa. Sacar el login con el DER v5 fue un error, y nos atrasó.
+
+**Hecho** (Matías Amarilla)
+
+- DER v7: vuelven EMPLEADO, USUARIO, PERFIL y PERMISO, ahora con PERFIL_PERMISO (muchos a muchos), y
+  RESERVA, PAGO, TURNO_FIJO y TARIFA guardan quién los registró. La base pasa de 10 a 15 tablas.
+- Modelo relacional y DER en notación de Chen, como se ve en clase (`docs/modelo-relacional.md`,
+  `docs/der-chen-v7.png`), además del DER pata de gallo (`docs/der-v7.png`).
+- Inicio de sesión con token (RN25, RF20), permisos por perfil en cada acción que registra o cambia algo
+  (RN19 y RN12, RF21), y altas y bajas de empleados, usuarios y perfiles (RF25 y RF26).
+- Historial de tarifas (RN27, RF24): cambiar un precio ya no pisa el anterior.
+- Pruebas: 161 casos automáticos (eran 118) y 29 de restricciones de la base (eran 20).
+- Documentación: supuestos, requisitos, diccionario de datos, los README, el archivo `.http` y el
+  relevamiento.
+
+**Decisiones**
+
+- Sesión con token JWT y no con cookie, porque las pantallas van a ser una aplicación aparte. Dura 8
+  horas, un turno de trabajo. Los permisos no viajan en el token: se leen de la base en cada pedido, así
+  una baja o un cambio de perfil valen en el momento (RN26).
+- Los perfiles no heredan permisos entre sí: cada perfil tiene los que se le asignan (S7 sigue
+  descartado). Hay dos, Administrador y Administrativo, con un reparto propuesto por el equipo (C18).
+- Consultar solo pide haber iniciado sesión. Registrar, cambiar o dar de baja algo pide un permiso.
+- Empleados y usuarios no se borran: se dan de baja (RN26), porque quedan anotados en lo que registraron.
+- La revisión del DER v4, hecha con IA, se tomó como guía y no al pie de la letra.
+- Aparecen RN25 a RN27, S8 y C18. A3 (sin login) se descarta.
+
+**Quedó pendiente**
+
+- Las pantallas (A1), que ahora empiezan por el login.
+- Preguntarle al complejo quiénes van a usar el sistema y quién carga los precios (C18).
