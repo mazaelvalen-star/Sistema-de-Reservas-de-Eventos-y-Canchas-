@@ -29,3 +29,17 @@ public class NoEncontradoException : Exception
 {
     public NoEncontradoException(string mensaje) : base(mensaje) { }
 }
+
+/// <summary>
+/// Se lanza cuando falla el inicio de sesión (usuario o clave incorrectos). Se responde 401.
+/// Los pedidos sin token, o con un token vencido, los rechaza antes la autenticación (EventosDeSesion).
+/// </summary>
+public class NoAutorizadoException : Exception
+{
+    public string Regla { get; }
+
+    public NoAutorizadoException(string regla, string mensaje) : base(mensaje)
+    {
+        Regla = regla;
+    }
+}

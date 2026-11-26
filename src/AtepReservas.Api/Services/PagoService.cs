@@ -3,6 +3,7 @@ using AtepReservas.Api.Data;
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Errors;
 using AtepReservas.Api.Models;
+using AtepReservas.Api.Seguridad;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -13,12 +14,14 @@ public class PagoService
     private readonly AtepDbContext _db;
     private readonly ReservaService _reservas;
     private readonly ReglasOptions _reglas;
+    private readonly UsuarioActual _usuario;
 
-    public PagoService(AtepDbContext db, ReservaService reservas, IOptions<ReglasOptions> reglas)
+    public PagoService(AtepDbContext db, ReservaService reservas, IOptions<ReglasOptions> reglas, UsuarioActual usuario)
     {
         _db = db;
         _reservas = reservas;
         _reglas = reglas.Value;
+        _usuario = usuario;
     }
 
     public async Task<List<PagoDto>> ListarAsync(int idReserva)
@@ -29,6 +32,7 @@ public class PagoService
 
         var pagos = await _db.Pagos.AsNoTracking()
             .Include(p => p.Detalles).ThenInclude(d => d.TipoPago)
+            .Include(p => p.UsuarioRegistro)
             .Where(p => p.IdReserva == idReserva)
             .OrderBy(p => p.Fecha)
             .ToListAsync();
@@ -90,6 +94,7 @@ public class PagoService
         var pago = new Pago
         {
             IdReserva = idReserva,
+            IdUsuarioRegistro = _usuario.Id,   // RN25: quién cobró
             NroTicket = dto.NroTicket?.Trim(),
             Concepto = dto.Concepto.Trim(),
             Fecha = DateTime.Now,
@@ -118,12 +123,13 @@ public class PagoService
         return await _reservas.ObtenerAsync(idReserva);
     }
 
-    /// <summary>Pasa un pago (con sus detalles y medios ya cargados) a DTO.</summary>
+    /// <summary>Pasa un pago (con sus detalles, sus medios y su usuario ya cargados) a DTO.</summary>
     public static PagoDto ADto(Pago p) => new(
         p.IdPago,
         p.Fecha,
         p.NroTicket,
         p.Concepto,
         p.Total,
+        p.UsuarioRegistro.NombreUsuario,
         p.Detalles.Select(d => new DetallePagoDto(d.TipoPago.Nombre, d.Monto)).ToList());
 }

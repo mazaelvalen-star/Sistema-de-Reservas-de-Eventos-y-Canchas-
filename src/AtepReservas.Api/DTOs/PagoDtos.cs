@@ -32,5 +32,6 @@ public class PagoCrearDto
 
 public record DetallePagoDto(string TipoPago, decimal Monto);
 
+/// <summary>Un pago, con sus detalles y el usuario que lo cobró (RN25).</summary>
 public record PagoDto(int IdPago, DateTime Fecha, string? NroTicket, string Concepto, decimal Total,
-    List<DetallePagoDto> Detalles);
+    string RegistradoPor, List<DetallePagoDto> Detalles);

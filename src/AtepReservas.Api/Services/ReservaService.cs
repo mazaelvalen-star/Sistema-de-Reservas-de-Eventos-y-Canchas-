@@ -3,6 +3,7 @@ using AtepReservas.Api.Data;
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Errors;
 using AtepReservas.Api.Models;
+using AtepReservas.Api.Seguridad;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -18,14 +19,16 @@ public class ReservaService
     private readonly ReglasOptions _reglas;
     private readonly EspacioService _espacios;
     private readonly TurnoFijoService _turnos;
+    private readonly UsuarioActual _usuario;
 
     public ReservaService(AtepDbContext db, IOptions<ReglasOptions> reglas, EspacioService espacios,
-        TurnoFijoService turnos)
+        TurnoFijoService turnos, UsuarioActual usuario)
     {
         _db = db;
         _reglas = reglas.Value;
         _espacios = espacios;
         _turnos = turnos;
+        _usuario = usuario;
     }
 
     // ================================================================== consultas
@@ -79,6 +82,7 @@ public class ReservaService
 
         var reserva = await _db.Reservas.AsNoTracking()
             .Include(r => r.Cliente)
+            .Include(r => r.UsuarioRegistro)
             .Include(r => r.Espacios).ThenInclude(re => re.Espacio)
             .FirstOrDefaultAsync(r => r.IdReserva == id)
             ?? throw new NoEncontradoException($"No existe la reserva {id}.");
@@ -87,6 +91,7 @@ public class ReservaService
         // se repetiría una vez por cada pago.
         reserva.Pagos = await _db.Pagos.AsNoTracking()
             .Include(p => p.Detalles).ThenInclude(d => d.TipoPago)
+            .Include(p => p.UsuarioRegistro)
             .Where(p => p.IdReserva == id)
             .ToListAsync();
 
@@ -145,6 +150,7 @@ public class ReservaService
         var reserva = new Reserva
         {
             IdCliente = cliente.IdCliente,
+            IdUsuarioRegistro = _usuario.Id,            // RN25: quién la registró
             FechaHoraInicio = inicio,
             FechaHoraFin = fin,
             // RN21: este monto sigue la tarifa vigente hasta que la reserva se paga del todo
@@ -462,9 +468,10 @@ public class ReservaService
         await _db.SaveChangesAsync();
     }
 
+    /// <summary>Las tarifas vigentes de esos espacios para la condición (RN27: las del historial no cuentan).</summary>
     private async Task<List<Tarifa>> TarifasAsync(List<int> idsEspacios, CondicionTarifaria condicion) =>
         await _db.Tarifas
-            .Where(t => idsEspacios.Contains(t.IdEspacio) && t.Condicion == condicion)
+            .Where(t => idsEspacios.Contains(t.IdEspacio) && t.Condicion == condicion && t.FechaHasta == null)
             .ToListAsync();
 
     /// <summary>Lo pagado de una reserva: la suma de los detalles de todos sus pagos (la hace MySQL).</summary>
@@ -504,6 +511,7 @@ public class ReservaService
             r.IdTurnoFijo,
             r.Estado,
             r.FechaRegistro,
+            r.UsuarioRegistro.NombreUsuario,
             r.Estado == EstadoReserva.Pendiente ? _reglas.VencimientoDe(r.FechaRegistro) : null,
             r.SinCargo,
             r.MontoTotal,

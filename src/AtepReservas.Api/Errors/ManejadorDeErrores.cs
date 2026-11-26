@@ -50,6 +50,7 @@ public class ManejadorDeErrores : IExceptionHandler
     {
         ReglaNegocioException e => Crear(e.StatusCode, "No se cumple una regla de negocio", e.Message, e.Regla, e.Datos),
         NoEncontradoException e => Crear(StatusCodes.Status404NotFound, "No encontrado", e.Message),
+        NoAutorizadoException e => Crear(StatusCodes.Status401Unauthorized, "No autorizado", e.Message, e.Regla),
         // Red de seguridad: si un service se olvida de validar algo, o si dos operaciones
         // simultáneas chocan, la base lo frena y se devuelve un error claro en lugar de un 500.
         _ => BuscarErrorDeMySql(excepcion) is { } mysql ? DesdeMySql(mysql) : null

@@ -1,6 +1,8 @@
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Models;
+using AtepReservas.Api.Seguridad;
 using AtepReservas.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
@@ -47,6 +49,7 @@ public class EspaciosController : ControllerBase
     }
 
     /// <summary>POST /api/espacios → 201 Created, con la URL del nuevo espacio en el encabezado Location.</summary>
+    [Authorize(Policy = Permisos.EspaciosGestionar)]
     [HttpPost]
     public async Task<ActionResult<EspacioDto>> Crear(EspacioGuardarDto dto)
     {
@@ -55,6 +58,7 @@ public class EspaciosController : ControllerBase
     }
 
     /// <summary>PUT /api/espacios/3 → reemplaza los datos del espacio.</summary>
+    [Authorize(Policy = Permisos.EspaciosGestionar)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<EspacioDto>> Modificar(int id, EspacioGuardarDto dto)
     {
@@ -62,6 +66,7 @@ public class EspaciosController : ControllerBase
     }
 
     /// <summary>DELETE /api/espacios/3 → baja lógica (204 No Content).</summary>
+    [Authorize(Policy = Permisos.EspaciosGestionar)]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Deshabilitar(int id)
     {

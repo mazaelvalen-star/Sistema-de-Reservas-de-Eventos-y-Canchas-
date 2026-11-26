@@ -35,4 +35,5 @@ public record TurnoFijoDto(
     DateTime PrimerInicio,
     DateOnly? FechaBaja,       // null = sigue activo
     int SemanasReservadas,     // semanas que vienen, sin contar las canceladas
-    DateTime? ProximoTurno);
+    DateTime? ProximoTurno,
+    string RegistradoPor);     // RN25: el usuario que lo registró

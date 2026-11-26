@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- Proveedor de EF Core para MySQL. La versión 9 trae EF Core 9, que funciona en .NET 10. -->
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
+    <!-- Inicio de sesión con token JWT (RN25). -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <!-- Swagger: la página para probar la API desde el navegador. -->
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
   </ItemGroup>

@@ -1,5 +1,7 @@
 using AtepReservas.Api.DTOs;
+using AtepReservas.Api.Seguridad;
 using AtepReservas.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AtepReservas.Api.Controllers;
@@ -30,6 +32,7 @@ public class ClientesController : ControllerBase
     }
 
     /// <summary>POST /api/clientes → 201. Da 409 si el DNI ya existe y 400 si es afiliado sin número (RN08).</summary>
+    [Authorize(Policy = Permisos.ClientesGestionar)]
     [HttpPost]
     public async Task<ActionResult<ClienteDto>> Crear(ClienteGuardarDto dto)
     {
@@ -38,6 +41,7 @@ public class ClientesController : ControllerBase
     }
 
     /// <summary>PUT /api/clientes/1 → reemplaza los datos del cliente y de su domicilio.</summary>
+    [Authorize(Policy = Permisos.ClientesGestionar)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ClienteDto>> Modificar(int id, ClienteGuardarDto dto)
     {
@@ -45,6 +49,7 @@ public class ClientesController : ControllerBase
     }
 
     /// <summary>DELETE /api/clientes/1 → 204, o 409 si el cliente tiene reservas (RN11).</summary>
+    [Authorize(Policy = Permisos.ClientesGestionar)]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Eliminar(int id)
     {

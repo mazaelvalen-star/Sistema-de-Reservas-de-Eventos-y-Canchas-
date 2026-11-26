@@ -2,17 +2,31 @@
 # extensión "REST Client" (aparece "Send Request" arriba de cada pedido).
 # Los ID suponen la base recién creada con los dos scripts de database/.
 # Si ya probaste antes, volvé a correr los scripts o ajustá los ID.
+#
+# Todo pide haber iniciado sesión (RN25): primero se manda el paso 0. Su token
+# queda en {{token}} y lo usan todos los pedidos siguientes. Vale 8 horas.
 
 @api = http://localhost:5080/api
+@token = {{login.response.body.$.token}}
+
+### 0. Iniciar sesión como el administrador de los datos iniciales → 200, con el token
+# @name login
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "nombreUsuario": "admin", "clave": "Admin.2026" }
 
 ### 1. Todos los espacios
 GET {{api}}/espacios
+Authorization: Bearer {{token}}
 
 ### 2. Quinchos libres el sábado 10/04/2027 de 20 a 23
 GET {{api}}/espacios/disponibles?inicio=2027-04-10T20:00:00&fin=2027-04-10T23:00:00&tipo=Quincho
+Authorization: Bearer {{token}}
 
 ### 3. Reserva de Juan Pérez (no afiliado) en el Quincho 1 → 201, queda Pendiente (RN05)
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -27,6 +41,7 @@ Content-Type: application/json
 ### 4. Seña de la reserva del paso 3 (id 2): el mínimo es $50.000 y Juan elige dejar $75.000, en dos partes
 ###    → pasa a Confirmada (RN05 + RN15)
 POST {{api}}/reservas/2/pagos
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -41,6 +56,7 @@ Content-Type: application/json
 ### 5. Otra reserva en el mismo quincho que se pisa (22 a 2) → 409 RN01, sugiere el Quincho 2
 ###    (la del paso 3 ya tiene seña; sin seña no ocupaba la fecha: RN06)
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -52,6 +68,7 @@ Content-Type: application/json
 
 ### 6. Más invitados que la capacidad → 422 RN03
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -64,6 +81,7 @@ Content-Type: application/json
 
 ### 7. Un pago mayor al saldo → 422
 POST {{api}}/reservas/2/pagos
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -73,15 +91,19 @@ Content-Type: application/json
 
 ### 8. Detalle: espacios, pagos con sus detalles, seña mínima y saldo
 GET {{api}}/reservas/2
+Authorization: Bearer {{token}}
 
 ### 9. Calendario de abril de 2027
 GET {{api}}/reservas?desde=2027-04-01&hasta=2027-05-01
+Authorization: Bearer {{token}}
 
 ### 10. Cancelar (RN10): no se borra, pasa a Cancelada y libera el horario. El complejo se queda con la seña (RN09)
 DELETE {{api}}/reservas/2
+Authorization: Bearer {{token}}
 
 ### 11. Ahora el pedido del paso 5 sí entra (le toca el id 3)
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -93,6 +115,7 @@ Content-Type: application/json
 
 ### 12. Crear un espacio (el CRUD de ejemplo)
 POST {{api}}/espacios
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -104,6 +127,7 @@ Content-Type: application/json
 
 ### 13. Nombre repetido (sin tilde también cuenta) → 409
 POST {{api}}/espacios
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -114,6 +138,7 @@ Content-Type: application/json
 
 ### 14. La reserva de ejemplo de los datos iniciales: la seña se pagó en efectivo y por transferencia
 GET {{api}}/reservas/1/pagos
+Authorization: Bearer {{token}}
 
 
 # ======================================================================
@@ -122,12 +147,15 @@ GET {{api}}/reservas/1/pagos
 
 ### 15. Buscar clientes por apellido: «gomez», sin tilde, encuentra a Gómez
 GET {{api}}/clientes?buscar=gomez
+Authorization: Bearer {{token}}
 
 ### 16. Buscar por DNI
 GET {{api}}/clientes?dni=35222333
+Authorization: Bearer {{token}}
 
 ### 17. Registrar una clienta afiliada con su domicilio → 201 (le toca el id 3)
 POST {{api}}/clientes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -149,6 +177,7 @@ Content-Type: application/json
 
 ### 18. El mismo DNI otra vez → 409 DUPLICADO
 POST {{api}}/clientes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -161,6 +190,7 @@ Content-Type: application/json
 
 ### 19. Afiliado sin número de afiliado → 400 RN08
 POST {{api}}/clientes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -174,6 +204,7 @@ Content-Type: application/json
 
 ### 20. DNI con puntos y sin domicilio → 400, con un mensaje por cada campo mal cargado
 POST {{api}}/clientes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -185,6 +216,7 @@ Content-Type: application/json
 
 ### 21. Modificar a la clienta 3: cambia el teléfono y el domicilio
 PUT {{api}}/clientes/3
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -199,9 +231,11 @@ Content-Type: application/json
 
 ### 22. Eliminar a María (cliente 1), que tiene reservas → 409 RN11
 DELETE {{api}}/clientes/1
+Authorization: Bearer {{token}}
 
 ### 23. Eliminar a la clienta 3, que no tiene reservas → 204
 DELETE {{api}}/clientes/3
+Authorization: Bearer {{token}}
 
 
 # ======================================================================
@@ -210,24 +244,34 @@ DELETE {{api}}/clientes/3
 
 ### 24. Lista de precios para afiliados
 GET {{api}}/tarifas?condicion=Afiliado
+Authorization: Bearer {{token}}
 
 ### 25. Las dos tarifas del salón
 GET {{api}}/espacios/1/tarifas
+Authorization: Bearer {{token}}
 
-### 26. Subir la tarifa de afiliados del salón a $400.000 → guarda la fecha de hoy
+### 26. Subir la tarifa de afiliados del salón a $400.000 → vale desde hoy; la anterior pasa al historial (RN27)
 PUT {{api}}/espacios/1/tarifas/Afiliado
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "monto": 400000 }
 
 ### 27. La reserva de ejemplo (id 1) tiene la seña pero no el total: pasa a $400.000 y el saldo a $225.000 (RN21)
 GET {{api}}/reservas/1
+Authorization: Bearer {{token}}
 
-### 28. Quitar la tarifa de no afiliados de la cancha de pádel → 204
+### 27 bis. Historial de precios del salón para afiliados: el nuevo, vigente, y el anterior, que valió hasta ayer (RN27)
+GET {{api}}/espacios/1/tarifas/historial?condicion=Afiliado
+Authorization: Bearer {{token}}
+
+### 28. Quitar la tarifa de no afiliados de la cancha de pádel → 204. Queda en el historial, valiendo hasta ayer
 DELETE {{api}}/espacios/7/tarifas/NoAfiliado
+Authorization: Bearer {{token}}
 
 ### 29. Juan, que no es afiliado, quiere la cancha de pádel → 422 RN07: no hay tarifa para su condición
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -239,6 +283,7 @@ Content-Type: application/json
 
 ### 30. Volver a cargar esa tarifa
 PUT {{api}}/espacios/7/tarifas/NoAfiliado
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "monto": 25000 }
@@ -250,18 +295,22 @@ Content-Type: application/json
 
 ### 31. Medios de pago activos
 GET {{api}}/tipos-pago?soloActivos=true
+Authorization: Bearer {{token}}
 
 ### 32. Agregar un medio de pago → 201 (le toca el id 3)
 POST {{api}}/tipos-pago
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Tarjeta de débito" }
 
 ### 33. Darlo de baja → 204. Es una baja lógica: queda con "activo": false
 DELETE {{api}}/tipos-pago/3
+Authorization: Bearer {{token}}
 
 ### 34. Pagar con el medio dado de baja → 422 TIPO_PAGO (la reserva 3 es la del paso 11)
 POST {{api}}/reservas/3/pagos
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -276,6 +325,7 @@ Content-Type: application/json
 
 ### 35. Cancha de fútbol para Juan de 18 a 20 → 201 Confirmada: no lleva seña (RN20) y se cobra por hora, 2 × $50.000 (RN07)
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -287,6 +337,7 @@ Content-Type: application/json
 
 ### 36. Otra reserva de la cancha que se pisa (19 a 21) → 409 RN01, sugiere las otras canchas
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -298,6 +349,7 @@ Content-Type: application/json
 
 ### 37. Alargar la cancha del paso 35 (id 4) a tres horas, de 17 a 20 → el monto pasa a $150.000
 PUT {{api}}/reservas/4
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -307,6 +359,7 @@ Content-Type: application/json
 
 ### 38. El ingreso para decorar ocupa el espacio (RN17): la mañana del evento de ejemplo, el salón no figura libre
 GET {{api}}/espacios/disponibles?inicio=2027-03-12T12:00:00&fin=2027-03-12T15:00:00&tipo=Salon
+Authorization: Bearer {{token}}
 
 
 # ======================================================================
@@ -315,6 +368,7 @@ GET {{api}}/espacios/disponibles?inicio=2027-03-12T12:00:00&fin=2027-03-12T15:00
 
 ### 39. Cancha por una hora y media → 422 RN23: las canchas se reservan por horas enteras
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -326,6 +380,7 @@ Content-Type: application/json
 
 ### 40. Reunión del gremio en el salón → 201 Confirmada, sin cargo: monto 0 y sin seña (RN24). Le toca el id 5
 POST {{api}}/reservas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -340,6 +395,7 @@ Content-Type: application/json
 ### 41. Turno fijo: Juan juega al pádel los martes de 21 a 22 → 201 (RN22)
 ###     Se reservan los martes de las próximas 52 semanas, contando desde hoy. La primera semana es la reserva 6
 POST {{api}}/turnos-fijos
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -351,12 +407,15 @@ Content-Type: application/json
 
 ### 42. Las semanas del turno: cada una es una reserva de cancha, confirmada y a $25.000
 GET {{api}}/reservas?idTurnoFijo=1
+Authorization: Bearer {{token}}
 
 ### 43. El primer martes no van: se cancela esa semana y no pagan nada
 DELETE {{api}}/reservas/6
+Authorization: Bearer {{token}}
 
 ### 44. El martes siguiente juegan y pagan ese turno
 POST {{api}}/reservas/7/pagos
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -366,6 +425,91 @@ Content-Type: application/json
 
 ### 45. Dejan de venir: baja del turno. Se cancelan las semanas que vienen, salvo la que ya pagaron
 DELETE {{api}}/turnos-fijos/1
+Authorization: Bearer {{token}}
 
 ### 46. Los turnos fijos, también los dados de baja
 GET {{api}}/turnos-fijos?soloActivos=false
+Authorization: Bearer {{token}}
+
+
+# ======================================================================
+#  USUARIOS, EMPLEADOS Y PERFILES (Sprint 3)
+# ======================================================================
+
+### 47. Quién inició sesión: su usuario, su empleado, su perfil y sus permisos
+GET {{api}}/auth/yo
+Authorization: Bearer {{token}}
+
+### 48. Usuario o clave incorrectos → 401 CREDENCIALES (el mismo mensaje en los dos casos)
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "nombreUsuario": "admin", "clave": "otra-clave" }
+
+### 49. Sin token → 401 SESION
+GET {{api}}/reservas
+
+### 50. Los usuarios, los perfiles y los permisos que se pueden repartir
+GET {{api}}/usuarios
+Authorization: Bearer {{token}}
+
+###
+GET {{api}}/perfiles
+Authorization: Bearer {{token}}
+
+###
+GET {{api}}/permisos
+Authorization: Bearer {{token}}
+
+### 51. Registrar una empleada con su domicilio → 201 (le toca el id 3)
+POST {{api}}/empleados
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "dni": "36111222",
+  "nombre": "Sofía",
+  "apellido": "Herrera",
+  "telefono": "381-555-0103",
+  "cargo": "Recepcionista",
+  "domicilio": { "calle": "Córdoba", "numero": "1200", "localidad": "San Miguel de Tucumán" }
+}
+
+### 52. Darle un usuario con el perfil Administrativo (2) → 201. La clave se guarda como hash
+POST {{api}}/usuarios
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "idEmpleado": 3, "idPerfil": 2, "nombreUsuario": "sherrera", "clave": "Recepcion.2026" }
+
+### 53. Iniciar sesión como el administrativo de los datos iniciales
+# @name loginAdministrativo
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "nombreUsuario": "administrativo", "clave": "Atep.2026" }
+
+### 54. El administrativo quiere cambiar un precio → 403 PERMISO: su perfil no tiene TARIFAS_GESTIONAR (RN12)
+PUT {{api}}/espacios/1/tarifas/Afiliado
+Authorization: Bearer {{loginAdministrativo.response.body.$.token}}
+Content-Type: application/json
+
+{ "monto": 1 }
+
+### 55. Darle al perfil Administrativo el permiso de las tarifas. Vale desde el pedido siguiente: si repetís el 54, pasa
+PUT {{api}}/perfiles/2/permisos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "permisos": [ "CLIENTES_GESTIONAR", "RESERVAS_GESTIONAR", "PAGOS_REGISTRAR", "TARIFAS_GESTIONAR" ] }
+
+### 56. Dar de baja el usuario de la empleada (id 3) → 204. No se borra: queda anotado en lo que registró (RN26)
+DELETE {{api}}/usuarios/3
+Authorization: Bearer {{token}}
+
+### 57. El administrativo cambia su propia clave → 204. Desde ahí entra con la nueva
+PUT {{api}}/auth/clave
+Authorization: Bearer {{loginAdministrativo.response.body.$.token}}
+Content-Type: application/json
+
+{ "claveActual": "Atep.2026", "claveNueva": "Atep.2026.nueva" }

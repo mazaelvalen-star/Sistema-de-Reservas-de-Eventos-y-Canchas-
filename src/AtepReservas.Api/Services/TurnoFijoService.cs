@@ -3,6 +3,7 @@ using AtepReservas.Api.Data;
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Errors;
 using AtepReservas.Api.Models;
+using AtepReservas.Api.Seguridad;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -20,11 +21,13 @@ public class TurnoFijoService
 
     private readonly AtepDbContext _db;
     private readonly ReglasOptions _reglas;
+    private readonly UsuarioActual _usuario;
 
-    public TurnoFijoService(AtepDbContext db, IOptions<ReglasOptions> reglas)
+    public TurnoFijoService(AtepDbContext db, IOptions<ReglasOptions> reglas, UsuarioActual usuario)
     {
         _db = db;
         _reglas = reglas.Value;
+        _usuario = usuario;
     }
 
     // ================================================================== consultas
@@ -39,6 +42,7 @@ public class TurnoFijoService
         var turnos = await consulta
             .Include(t => t.Cliente)
             .Include(t => t.Espacio)
+            .Include(t => t.UsuarioRegistro)
             .OrderBy(t => t.IdTurnoFijo)
             .ToListAsync();
 
@@ -52,6 +56,7 @@ public class TurnoFijoService
         var turno = await _db.TurnosFijos.AsNoTracking()
             .Include(t => t.Cliente)
             .Include(t => t.Espacio)
+            .Include(t => t.UsuarioRegistro)
             .FirstOrDefaultAsync(t => t.IdTurnoFijo == id)
             ?? throw new NoEncontradoException($"No existe el turno fijo {id}.");
 
@@ -117,12 +122,13 @@ public class TurnoFijoService
         {
             IdCliente = cliente.IdCliente,
             IdEspacio = espacio.IdEspacio,
+            IdUsuarioRegistro = _usuario.Id,   // RN25: quién lo registró
             PrimerInicio = inicio,
             PrimerFin = fin,
             FechaRegistro = ahora,
         };
         foreach (var semana in semanas)
-            turno.Reservas.Add(NuevaSemana(turno.IdCliente, espacio, tarifa, semana, ahora));
+            turno.Reservas.Add(NuevaSemana(turno.IdCliente, turno.IdUsuarioRegistro, espacio, tarifa, semana, ahora));
 
         _db.TurnosFijos.Add(turno);
         await _db.SaveChangesAsync();      // INSERT del turno, de sus reservas y de sus renglones
@@ -221,7 +227,8 @@ public class TurnoFijoService
         var ahora = DateTime.Now;
         foreach (var semana in semanas.Where(s => !ocupan.Any(o => SePisan(o, s))))
         {
-            var reserva = NuevaSemana(turno.IdCliente, turno.Espacio, tarifa, semana, ahora);
+            // RN25: las semanas que se agregan solas quedan a nombre de quien registró el turno.
+            var reserva = NuevaSemana(turno.IdCliente, turno.IdUsuarioRegistro, turno.Espacio, tarifa, semana, ahora);
             reserva.IdTurnoFijo = idTurnoFijo;
             _db.Reservas.Add(reserva);
         }
@@ -245,12 +252,13 @@ public class TurnoFijoService
         return semanas;
     }
 
-    private static Reserva NuevaSemana(int idCliente, Espacio cancha, Tarifa tarifa, (DateTime Inicio, DateTime Fin) semana,
-        DateTime ahora)
+    private static Reserva NuevaSemana(int idCliente, int idUsuarioRegistro, Espacio cancha, Tarifa tarifa,
+        (DateTime Inicio, DateTime Fin) semana, DateTime ahora)
     {
         var reserva = new Reserva
         {
             IdCliente = idCliente,
+            IdUsuarioRegistro = idUsuarioRegistro,
             FechaHoraInicio = semana.Inicio,
             FechaHoraFin = semana.Fin,
             TipoEvento = "Turno fijo",
@@ -299,7 +307,8 @@ public class TurnoFijoService
         await _db.Database.ExecuteSqlAsync($"SELECT id_espacio FROM espacio WHERE id_espacio = {idEspacio} FOR UPDATE");
 
     private async Task<Tarifa?> TarifaAsync(int idEspacio, CondicionTarifaria condicion) =>
-        await _db.Tarifas.FirstOrDefaultAsync(t => t.IdEspacio == idEspacio && t.Condicion == condicion);
+        await _db.Tarifas.FirstOrDefaultAsync(t => t.IdEspacio == idEspacio && t.Condicion == condicion
+                                                   && t.FechaHasta == null);   // la vigente (RN27)
 
     /// <summary>RN08: el cliente paga la tarifa de afiliado solo si se registró como afiliado.</summary>
     private static CondicionTarifaria Condicion(Cliente cliente) =>
@@ -332,7 +341,8 @@ public class TurnoFijoService
                 t.PrimerInicio,
                 t.FechaBaja,
                 propias.Count,
-                propias.Count > 0 ? propias.Min() : null);
+                propias.Count > 0 ? propias.Min() : null,
+                t.UsuarioRegistro.NombreUsuario);
         }).ToList();
     }
 }

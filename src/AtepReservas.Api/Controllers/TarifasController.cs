@@ -1,6 +1,8 @@
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Models;
+using AtepReservas.Api.Seguridad;
 using AtepReservas.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AtepReservas.Api.Controllers;
@@ -35,9 +37,21 @@ public class TarifasController : ControllerBase
     }
 
     /// <summary>
-    /// PUT /api/espacios/2/tarifas/NoAfiliado con { "monto": 180000 } → define o cambia ese precio.
-    /// La condición de la URL es Afiliado o NoAfiliado; con otro valor responde 400.
+    /// GET /api/espacios/2/tarifas/historial?condicion=Afiliado → todos los precios que tuvo, del más
+    /// nuevo al más viejo (RN27). El filtro es opcional.
     /// </summary>
+    [HttpGet("espacios/{idEspacio:int}/tarifas/historial")]
+    public async Task<ActionResult<List<TarifaDto>>> Historial(int idEspacio, [FromQuery] CondicionTarifaria? condicion)
+    {
+        return await _servicio.HistorialAsync(idEspacio, condicion);
+    }
+
+    /// <summary>
+    /// PUT /api/espacios/2/tarifas/NoAfiliado con { "monto": 180000 } → ese precio vale desde hoy; el
+    /// anterior pasa al historial (RN27). La condición de la URL es Afiliado o NoAfiliado; con otro
+    /// valor responde 400. Pide el permiso TARIFAS_GESTIONAR (RN12).
+    /// </summary>
+    [Authorize(Policy = Permisos.TarifasGestionar)]
     [HttpPut("espacios/{idEspacio:int}/tarifas/{condicion}")]
     public async Task<ActionResult<TarifaDto>> Guardar(int idEspacio, CondicionTarifaria condicion,
         TarifaGuardarDto dto)
@@ -45,7 +59,11 @@ public class TarifasController : ControllerBase
         return await _servicio.GuardarAsync(idEspacio, condicion, dto.Monto);
     }
 
-    /// <summary>DELETE /api/espacios/2/tarifas/NoAfiliado → 204. El espacio deja de ofrecerse para esa condición.</summary>
+    /// <summary>
+    /// DELETE /api/espacios/2/tarifas/NoAfiliado → 204. El precio pasa al historial y el espacio deja de
+    /// ofrecerse para esa condición.
+    /// </summary>
+    [Authorize(Policy = Permisos.TarifasGestionar)]
     [HttpDelete("espacios/{idEspacio:int}/tarifas/{condicion}")]
     public async Task<IActionResult> Eliminar(int idEspacio, CondicionTarifaria condicion)
     {
