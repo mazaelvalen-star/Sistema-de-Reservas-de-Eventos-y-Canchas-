@@ -2,12 +2,13 @@
 
 | Prueba | Qué verifica | Dónde está |
 | --- | --- | --- |
-| Automáticas de la API | 118 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
-| Restricciones de la base (MAN-02) | 20 intentos de guardar o borrar datos que la base no debe permitir. | `restricciones.sql` |
+| Automáticas de la API | 161 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
+| Restricciones de la base (MAN-02) | 29 intentos de guardar o borrar datos que la base no debe permitir. | `restricciones.sql` |
 | Vencimiento de reservas (MAN-01) | Que una reserva pendiente que no recibe la seña en 72 horas pasa a `Vencida` y ya no acepta pagos (C12). | Se hace a mano, más abajo. |
 
 Todas arrancan con **la base recién creada**: los casos dependen de los datos iniciales (los clientes
-1 y 2, los espacios 1 a 7), y cada corrida deja reservas y pagos cargados.
+1 y 2, los espacios 1 a 7, los usuarios `admin` y `administrativo`), y cada corrida deja reservas,
+pagos y usuarios cargados.
 
 ## Pruebas automáticas de la API
 
@@ -29,7 +30,12 @@ Todas arrancan con **la base recién creada**: los casos dependen de los datos i
 
 Cada caso ocupa un renglón, con `OK` o `FALLA`. Cuando un caso falla, debajo aparece el pedido, el
 código que devolvió la API y la respuesta. La última línea es el resumen, que tiene que decir
-`Resultado: 118 de 118 casos aprobados.`
+`Resultado: 161 de 161 casos aprobados.`
+
+Desde el Sprint 3 todo pide haber iniciado sesión (RN25). El programa arranca iniciando sesión como
+`admin` (clave `Admin.2026`) y manda su token en cada pedido; algunos casos usan el token de otro
+usuario, o ninguno, para probar los permisos. Si `admin` no puede entrar, avisa que hay que recrear la
+base; si la API no tiene inicio de sesión, que es de una versión anterior.
 
 Si la base no está recién creada, el programa avisa y no corre nada. También avisa si la API contesta
 con un error: casi siempre es una base de una versión anterior, a la que le falta una tabla nueva. Si la API está en otra dirección,
@@ -55,6 +61,25 @@ agregá también su fila en la tabla de abajo y en [docs/requisitos.md](../docs/
 La columna **Verifica** indica el requisito (RF, RNF), la regla (RN) o el supuesto (S, C) que cubre
 el caso. Están explicados en [docs/requisitos.md](../docs/requisitos.md) y
 [docs/supuestos.md](../docs/supuestos.md).
+
+### Inicio de sesión y permisos
+
+Van primero: si el inicio de sesión no anda, ningún otro caso puede andar. `admin` tiene el perfil
+Administrador y `administrativo`, el perfil Administrativo, que no puede cambiar precios ni gestionar
+usuarios (C18).
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| SES-01 | RN25 | Iniciar sesión con usuario y clave: devuelve el token, el perfil y sus permisos | 200 |
+| SES-02 | RN25 | Clave incorrecta | 401 |
+| SES-03 | RN25 | Usuario que no existe: el mismo mensaje que con la clave incorrecta, así no se sabe qué usuarios hay | 401 |
+| SES-04 | RN25 | Sin iniciar sesión no se puede consultar nada | 401 |
+| SES-05 | RN25 | Con un token inventado, tampoco | 401 |
+| SES-06 | RN25 | Quién inició sesión: su usuario, su empleado y su perfil | 200 |
+| SES-07 | RN19 | Inicia sesión el administrativo: su perfil tiene tres permisos | 200 |
+| SES-08 | RN19 | Consultar no pide permisos: el administrativo ve la lista de precios | 200 |
+| SES-09 | RN12 | El administrativo no puede cambiar un precio: su perfil no tiene ese permiso | 403 |
+| SES-10 | RN19 | Tampoco puede ver ni gestionar los usuarios | 403 |
 
 ### Espacios
 
@@ -96,7 +121,7 @@ canchas no llevan seña y nacen confirmadas (RN20). Por eso los choques (RN01) s
 
 | Caso | Verifica | Qué se prueba | Respuesta esperada |
 | --- | --- | --- | --- |
-| RES-01 | RN05 | Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado y una seña mínima de $50.000 | 201 |
+| RES-01 | RN05 | Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado, una seña mínima de $50.000 y anotado quién la registró | 201 |
 | RES-02 | RN06 | Sin seña no se guarda la fecha: otra reserva del Quincho 1 que se pisa (22 a 02) también entra | 201 |
 | RES-03 | RN06 | Las reservas pendientes no ocupan: los dos quinchos siguen libres de 20 a 23 | 200 |
 | RES-04 | RN20 | Cancha de fútbol de 18 a 20: no lleva seña, queda confirmada y se cobra por hora | 201 |
@@ -138,7 +163,7 @@ fecha la primera que deja la seña, y la seña de la otra se rechaza sin registr
 | PAG-03 | RF16 | Pago mayor al saldo | 422 |
 | PAG-04 | RF16 | Medio de pago que no existe | 422 |
 | PAG-05 | RF16 | Pago sin detalles | 400 |
-| PAG-06 | RF18 | Consultar los pagos: son dos, y el segundo tiene dos detalles | 200 |
+| PAG-06 | RF18 | Consultar los pagos: son dos, el segundo tiene dos detalles y cada uno dice quién lo cobró | 200 |
 | PAG-07 | RF16 | Pagar el saldo completo | 201 |
 | PAG-08 | RF16 | Pagar cuando ya no queda saldo | 422 |
 | PAG-09 | RN06 | Sin seña entran dos reservas del Quincho 1 que se pisan: la de María, de 20 a 23... | 201 |
@@ -162,26 +187,33 @@ fecha la primera que deja la seña, y la seña de la otra se rechaza sin registr
 
 ### Tarifas
 
-TAR-05 y TAR-06 prueban RN21: al cambiar una tarifa, las reservas que todavía no están pagadas del
-todo pasan al precio nuevo; las pagadas conservan el suyo.
+TAR-06 y TAR-07 prueban RN21: al cambiar una tarifa, las reservas que todavía no están pagadas del
+todo pasan al precio nuevo; las pagadas conservan el suyo. TAR-05, TAR-11 y TAR-18 prueban el
+historial (RN27): un precio que cambia o se quita no se borra, queda valiendo hasta ayer. Como esos
+casos comparan contra la fecha de hoy, dependen del reloj de la computadora.
 
 | Caso | Verifica | Qué se prueba | Respuesta esperada |
 | --- | --- | --- | --- |
 | TAR-01 | RF07 | Lista de precios: 14 tarifas | 200 |
 | TAR-02 | RF07 | Lista de precios para no afiliados | 200 |
 | TAR-03 | S3 | Un espacio tiene dos tarifas, una por condición | 200 |
-| TAR-04 | RF08 | Cambiar una tarifa: guarda el monto y la fecha de hoy | 200 |
-| TAR-05 | RN21 | La reserva pagada del todo conserva su precio ($150.000) | 200 |
-| TAR-06 | RN21 | La reserva con seña pero con saldo pasa al precio nuevo ($180.000) | 200 |
-| TAR-07 | RN07 | Una reserva nueva usa la tarifa nueva ($180.000) | 201 |
-| TAR-08 | RF08 | Tarifa de un espacio que no existe | 404 |
-| TAR-09 | RF08 | Condición que no existe (Jubilado) | 400 |
-| TAR-10 | RF08 | Monto en cero | 400 |
-| TAR-11 | RF08 | Quitar la tarifa de no afiliados de la cancha de pádel | 204 |
-| TAR-12 | RN07 | Sin tarifa para su condición, el espacio no se puede reservar | 422 |
-| TAR-13 | RF08 | Quitar una tarifa que no está | 404 |
-| TAR-14 | RF08 | Definir una tarifa que no existía | 200 |
-| TAR-15 | RF07 | Tarifas de un espacio que no existe | 404 |
+| TAR-04 | RN27 | Cambiar un precio: el nuevo vale desde hoy y queda anotado quién lo cambió | 200 |
+| TAR-05 | RN27 | El precio anterior no se pierde: queda en el historial, valiendo hasta ayer | 200 |
+| TAR-06 | RN21 | La reserva pagada del todo conserva su precio ($150.000) | 200 |
+| TAR-07 | RN21 | La reserva con seña pero con saldo pasa al precio nuevo ($180.000) | 200 |
+| TAR-08 | RN07 | Una reserva nueva usa la tarifa nueva ($180.000) | 201 |
+| TAR-09 | RN27 | Cambiar el precio de la cantina para afiliados | 200 |
+| TAR-10 | RN27 | Un segundo cambio el mismo día corrige ese precio en vez de agregar otro | 200 |
+| TAR-11 | RN27 | En el historial de la cantina hay dos precios, no tres | 200 |
+| TAR-12 | RF08 | Tarifa de un espacio que no existe | 404 |
+| TAR-13 | RF08 | Condición que no existe (Jubilado) | 400 |
+| TAR-14 | RF08 | Monto en cero | 400 |
+| TAR-15 | RF08 | Quitar la tarifa de no afiliados de la cancha de pádel | 204 |
+| TAR-16 | RN07 | Sin tarifa para su condición, el espacio no se puede reservar | 422 |
+| TAR-17 | RF08 | Quitar una tarifa que no está | 404 |
+| TAR-18 | RN27 | La tarifa quitada queda en el historial, valiendo hasta ayer | 200 |
+| TAR-19 | RF08 | Volver a definir la tarifa quitada | 200 |
+| TAR-20 | RF07 | Tarifas de un espacio que no existe | 404 |
 
 ### Medios de pago
 
@@ -237,6 +269,44 @@ depende del momento.
 | SIM-05 | RNF01 | La reserva quedó pagada una sola vez | 200 |
 | SIM-06 | RNF03 | 8 altas simultáneas de un cliente con el mismo DNI: se registra una sola | Una 201 y siete 409 |
 
+### Empleados, usuarios y perfiles
+
+Se registra una empleada, se le da un usuario con el perfil Administrativo y se prueba con su token:
+lo que puede hacer, cómo un permiso nuevo vale sin volver a iniciar sesión y cómo la baja corta el
+acceso en el momento (RN26). USU-27 cambia la clave de `administrativo`: para volver a correr las
+pruebas hay que recrear la base, como siempre.
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| USU-01 | RN25 | Listar los usuarios: los dos de los datos iniciales | 200 |
+| USU-02 | RN19 | Listar los perfiles, con sus permisos y cuántos usuarios los tienen | 200 |
+| USU-03 | RN19 | Los permisos que se pueden repartir: siete | 200 |
+| USU-04 | RN25 | Registrar una empleada con su domicilio: todavía no tiene usuario | 201 |
+| USU-05 | RN25 | DNI de empleado repetido | 409 |
+| USU-06 | RN25 | Clave de menos de 8 caracteres | 400 |
+| USU-07 | RN25 | Nombre de usuario que ya existe, aunque cambien las mayúsculas | 409 |
+| USU-08 | RN25 | Darle un usuario con el perfil Administrativo: la respuesta no incluye la clave | 201 |
+| USU-09 | RN25 | Un empleado tiene un solo usuario | 409 |
+| USU-10 | RN25 | La empleada inicia sesión con su usuario | 200 |
+| USU-11 | RN25 | Registra una reserva: queda anotado que la registró ella | 201 |
+| USU-12 | RN12 | Su perfil no tiene el permiso para cambiar precios | 403 |
+| USU-13 | RN19 | Se le agrega ese permiso al perfil Administrativo | 200 |
+| USU-14 | RN19 | Con el mismo token, sin volver a iniciar sesión, ya puede cambiar el precio | 200 |
+| USU-15 | RN19 | Nadie le puede quitar a su propio perfil el permiso de gestionar usuarios | 422 |
+| USU-16 | RN19 | Permiso que no existe | 422 |
+| USU-17 | RN26 | Nadie se puede dar de baja a sí mismo | 422 |
+| USU-18 | RN26 | Dar de baja el usuario de la empleada | 204 |
+| USU-19 | RN26 | Su token deja de valer en ese momento, aunque no haya vencido | 401 |
+| USU-20 | RN26 | Tampoco puede volver a iniciar sesión | 401 |
+| USU-21 | RN26 | El usuario no se borra: la reserva que registró sigue diciendo quién fue | 200 |
+| USU-22 | RN26 | Volver a dar de alta el usuario | 200 |
+| USU-23 | RN26 | Dar de baja a la empleada | 204 |
+| USU-24 | RN26 | Con la empleada, su usuario también quedó dado de baja | 200 |
+| USU-25 | RN26 | Con la empleada dada de baja, su usuario no se puede activar | 422 |
+| USU-26 | RN25 | Cambiar la propia clave, con la clave actual equivocada | 422 |
+| USU-27 | RN25 | Cambiar la propia clave | 204 |
+| USU-28 | RN25 | Con la clave nueva, el administrativo vuelve a entrar | 200 |
+
 ## Pruebas manuales
 
 ### MAN-01 · Vencimiento de una reserva pendiente (RF15, C12)
@@ -269,13 +339,14 @@ Con la base recién creada, corré el script desde Workbench o desde la consola:
 mysql -u root -p --table -e "source tests/restricciones.sql"
 ```
 
-Muestra una tabla con los 20 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
-`20 de 20 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
+Muestra una tabla con los 29 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
+`29 de 29 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
 verse mal; en Workbench se ven bien.
 
-Los códigos van de R01 a R24 con saltos: R06, R07, R08 y R19 probaban perfiles, permisos y usuarios,
-que se quitaron con el DER v5. Los códigos no se reutilizan. R21 a R24 prueban lo que sumó el DER v6:
-los turnos fijos y las reservas sin cargo.
+Los códigos van de R01 a R33 con saltos: R06, R07, R08 y R19 probaban los perfiles, permisos y usuarios
+del DER v4, que se quitaron con el DER v5. Los códigos no se reutilizan, así que cuando esas tablas
+volvieron con el DER v7 sus pruebas tomaron códigos nuevos: R25 a R33, junto con las del historial de
+tarifas. R21 a R24 prueban lo que sumó el DER v6: los turnos fijos y las reservas sin cargo.
 
 El script no deja nada guardado, pero después hay que recrear la base: los intentos fallidos hacen
 avanzar los id automáticos.
@@ -286,4 +357,4 @@ Anotá cada corrida completa, sobre todo antes de una entrega.
 
 | Fecha | Quién | Automáticas | MAN-01 | MAN-02 | Observaciones |
 | --- | --- | --- | --- | --- | --- |
-|  |  | de 118 |  | de 20 |  |
+|  |  | de 161 |  | de 29 |  |
