@@ -388,5 +388,5 @@ Anotá cada corrida completa, sobre todo antes de una entrega.
 
 | Fecha | Quién | Automáticas | MAN-01 | MAN-02 | MAN-03 | Observaciones |
 | --- | --- | --- | --- | --- | --- | --- |
-| 29/11/2026 | Claude, con Matías | 169 de 169 | — | 34 de 34 | OK | Primera corrida con los paquetes de NuGet de verdad (antes se compilaba contra declaraciones de prueba). MAN-03, pasos 1 a 10 y 8 bis a 8 quater, con un navegador automático contra la API real. |
+| 29/11/2026 | Claude, con Matías | 169 de 169 | OK | 34 de 34 | OK | Primera corrida con los paquetes de NuGet de verdad (antes se compilaba contra declaraciones de prueba). MAN-01 con `curl` y la consola de MySQL: la reserva pasó a `Vencida` y el pago de la seña dio 409 `ESTADO`. MAN-03, pasos 1 a 10 y 8 bis a 8 quater, con un navegador automático contra la API real. |
 |  |  | de 169 |  | de 34 |  |  |
