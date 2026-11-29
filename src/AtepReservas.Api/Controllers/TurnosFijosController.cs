@@ -1,5 +1,7 @@
 using AtepReservas.Api.DTOs;
+using AtepReservas.Api.Seguridad;
 using AtepReservas.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AtepReservas.Api.Controllers;
@@ -35,6 +37,7 @@ public class TurnosFijosController : ControllerBase
     }
 
     /// <summary>POST /api/turnos-fijos → 201 con las semanas reservadas, o 409 si alguna ya está ocupada.</summary>
+    [Authorize(Policy = Permisos.ReservasGestionar)]
     [HttpPost]
     public async Task<ActionResult<TurnoFijoDto>> Crear(TurnoFijoCrearDto dto)
     {
@@ -43,6 +46,7 @@ public class TurnosFijosController : ControllerBase
     }
 
     /// <summary>DELETE /api/turnos-fijos/1 → baja: dejan de venir y se liberan las semanas que vienen.</summary>
+    [Authorize(Policy = Permisos.ReservasGestionar)]
     [HttpDelete("{id:int}")]
     public async Task<ActionResult<TurnoFijoDto>> DarDeBaja(int id)
     {

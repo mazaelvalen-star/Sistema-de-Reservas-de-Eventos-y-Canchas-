@@ -1,5 +1,7 @@
 using AtepReservas.Api.DTOs;
+using AtepReservas.Api.Seguridad;
 using AtepReservas.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AtepReservas.Api.Controllers;
@@ -30,6 +32,7 @@ public class TiposPagoController : ControllerBase
     }
 
     /// <summary>POST /api/tipos-pago → 201, o 409 si ya existe uno con ese nombre.</summary>
+    [Authorize(Policy = Permisos.MediosPagoGestionar)]
     [HttpPost]
     public async Task<ActionResult<TipoPagoDto>> Crear(TipoPagoGuardarDto dto)
     {
@@ -38,6 +41,7 @@ public class TiposPagoController : ControllerBase
     }
 
     /// <summary>PUT /api/tipos-pago/1 → cambia el nombre o lo vuelve a activar.</summary>
+    [Authorize(Policy = Permisos.MediosPagoGestionar)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<TipoPagoDto>> Modificar(int id, TipoPagoGuardarDto dto)
     {
@@ -45,6 +49,7 @@ public class TiposPagoController : ControllerBase
     }
 
     /// <summary>DELETE /api/tipos-pago/1 → baja lógica (204): deja de aceptarse en pagos nuevos.</summary>
+    [Authorize(Policy = Permisos.MediosPagoGestionar)]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Desactivar(int id)
     {

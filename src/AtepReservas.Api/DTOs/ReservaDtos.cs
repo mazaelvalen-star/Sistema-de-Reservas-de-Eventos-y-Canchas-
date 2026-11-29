@@ -67,6 +67,7 @@ public record ReservaDetalleDto(
     int? IdTurnoFijo,           // RN22: de qué turno fijo es esta semana; null en las demás
     EstadoReserva Estado,
     DateTime FechaRegistro,
+    string RegistradaPor,       // RN25: el usuario que la registró
     DateTime? VencePendiente,   // C12: hasta cuándo se puede dejar la seña (solo si está pendiente; no guarda el lugar, RN06)
     bool SinCargo,              // RN24: actividad del gremio u otra cortesía
     decimal MontoTotal,

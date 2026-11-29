@@ -1,6 +1,8 @@
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Models;
+using AtepReservas.Api.Seguridad;
 using AtepReservas.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AtepReservas.Api.Controllers;
@@ -37,6 +39,7 @@ public class ReservasController : ControllerBase
     }
 
     /// <summary>POST /api/reservas → 201, o 409 si se superpone (RN01) con alternativas libres.</summary>
+    [Authorize(Policy = Permisos.ReservasGestionar)]
     [HttpPost]
     public async Task<ActionResult<ReservaDetalleDto>> Crear(ReservaCrearDto dto)
     {
@@ -45,6 +48,7 @@ public class ReservasController : ControllerBase
     }
 
     /// <summary>PUT /api/reservas/1 → cambia horario y datos del evento.</summary>
+    [Authorize(Policy = Permisos.ReservasGestionar)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ReservaDetalleDto>> Modificar(int id, ReservaModificarDto dto)
     {
@@ -55,6 +59,7 @@ public class ReservasController : ControllerBase
     /// DELETE /api/reservas/1 → cancela (RN10): no la borra, la pasa a Cancelada. También sirve para
     /// la semana de un turno fijo en la que avisan que no van (RN22).
     /// </summary>
+    [Authorize(Policy = Permisos.ReservasGestionar)]
     [HttpDelete("{id:int}")]
     public async Task<ActionResult<ReservaDetalleDto>> Cancelar(int id)
     {

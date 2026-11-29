@@ -1,9 +1,9 @@
 -- =====================================================================
 --  restricciones.sql — pruebas de las restricciones de la base (MAN-02)
 --
---  Intenta guardar o borrar 20 cosas que la base NO debe permitir y
+--  Intenta guardar o borrar 29 cosas que la base NO debe permitir y
 --  muestra una tabla con el resultado de cada intento. La prueba sale
---  bien si los 20 casos dicen "OK: rechazado".
+--  bien si los 29 casos dicen "OK: rechazado".
 --
 --  Cómo correrlo, con la base recién creada:
 --    Workbench:  File > Open SQL Script, y el rayo.
@@ -68,11 +68,13 @@ BEGIN
   INSERT INTO cliente (id_domicilio, dni, nombre, apellido, telefono) VALUES (@dom, '12AB34', 'X', 'Y', '1');
   CALL anotar_caso('R05', 'DNI con letras (ck_cliente_dni)');
 
-  -- R06, R07 y R08 probaban perfiles, permisos y usuarios, que se quitaron en el DER v5.
-  -- Los códigos no se reutilizan, para que cada caso se siga pudiendo rastrear.
+  -- R06, R07 y R08 probaban perfiles, permisos y usuarios del DER v4, que se quitaron en la v5.
+  -- Los códigos no se reutilizan, para que cada caso se siga pudiendo rastrear: los usuarios y
+  -- perfiles que volvieron en la v7 se prueban de R25 en adelante.
 
-  INSERT INTO tarifa (id_espacio, condicion, monto, fecha_actualizacion) VALUES (1, 'Afiliado', 1000, '2026-11-01');
-  CALL anotar_caso('R09', 'Segunda tarifa del mismo espacio y condición, S3 (uq_tarifa_espacio_condicion)');
+  INSERT INTO tarifa (id_espacio, id_usuario_registro, condicion, monto, fecha_desde)
+  VALUES (1, 1, 'Afiliado', 1000, '2026-11-01');
+  CALL anotar_caso('R09', 'Segunda tarifa vigente del mismo espacio y condición, RN27 (uq_tarifa_vigente)');
 
   INSERT INTO espacio (nombre, tipo, capacidad) VALUES ('Salon principal', 'Salon', 10);
   CALL anotar_caso('R10', 'Nombre de espacio repetido, aunque no lleve tilde (uq_espacio_nombre)');
@@ -80,12 +82,12 @@ BEGIN
   INSERT INTO espacio (nombre, tipo, capacidad) VALUES ('Pileta', 'Pileta', 10);
   CALL anotar_caso('R11', 'Tipo de espacio que no existe (ck_espacio_tipo)');
 
-  INSERT INTO reserva (id_cliente, fecha_hora_inicio, fecha_hora_fin, monto_total)
-  VALUES (1, '2027-01-01 22:00:00', '2027-01-01 20:00:00', 0);
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total)
+  VALUES (1, 1, '2027-01-01 22:00:00', '2027-01-01 20:00:00', 0);
   CALL anotar_caso('R12', 'Reserva que termina antes de empezar (ck_reserva_horario)');
 
-  INSERT INTO reserva (id_cliente, fecha_hora_inicio, fecha_hora_fin, monto_total, estado)
-  VALUES (1, '2027-01-01 20:00:00', '2027-01-01 22:00:00', 0, 'Borrada');
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, estado)
+  VALUES (1, 1, '2027-01-01 20:00:00', '2027-01-01 22:00:00', 0, 'Borrada');
   CALL anotar_caso('R13', 'Estado de reserva que no existe (ck_reserva_estado)');
 
   INSERT INTO reserva_espacio (id_reserva, id_espacio) VALUES (1, 1);
@@ -103,34 +105,69 @@ BEGIN
   DELETE FROM reserva WHERE id_reserva = 1;
   CALL anotar_caso('R18', 'Borrar una reserva que tiene pagos (fk_pago_reserva)');
 
-  -- R19 probaba borrar un perfil; se quitó con los perfiles en el DER v5.
+  -- R19 probaba borrar un perfil del DER v4; el de la v7 es R29.
 
   DELETE FROM tipo_pago WHERE id_tipo_pago = 2;
   CALL anotar_caso('R20', 'Borrar un medio de pago que ya se usó (fk_dp_tipo_pago)');
 
   -- Un turno fijo válido con su primera semana, para los casos de turnos fijos (DER v6).
-  INSERT INTO turno_fijo (id_cliente, id_espacio, primer_inicio, primer_fin)
-  VALUES (2, 5, '2027-05-04 21:00:00', '2027-05-04 22:00:00');
+  INSERT INTO turno_fijo (id_cliente, id_espacio, id_usuario_registro, primer_inicio, primer_fin)
+  VALUES (2, 5, 1, '2027-05-04 21:00:00', '2027-05-04 22:00:00');
   SET @turno = LAST_INSERT_ID();
-  INSERT INTO reserva (id_cliente, id_turno_fijo, fecha_hora_inicio, fecha_hora_fin, monto_total, estado)
-  VALUES (2, @turno, '2027-05-04 21:00:00', '2027-05-04 22:00:00', 50000, 'Confirmada');
+  INSERT INTO reserva (id_cliente, id_usuario_registro, id_turno_fijo, fecha_hora_inicio, fecha_hora_fin, monto_total, estado)
+  VALUES (2, 1, @turno, '2027-05-04 21:00:00', '2027-05-04 22:00:00', 50000, 'Confirmada');
   SET @error = NULL;
 
-  INSERT INTO turno_fijo (id_cliente, id_espacio, primer_inicio, primer_fin)
-  VALUES (2, 5, '2027-05-04 22:00:00', '2027-05-04 21:00:00');
+  INSERT INTO turno_fijo (id_cliente, id_espacio, id_usuario_registro, primer_inicio, primer_fin)
+  VALUES (2, 5, 1, '2027-05-04 22:00:00', '2027-05-04 21:00:00');
   CALL anotar_caso('R21', 'Turno fijo que termina antes de empezar (ck_turno_fijo_horario)');
 
-  INSERT INTO turno_fijo (id_cliente, id_espacio, primer_inicio, primer_fin)
-  VALUES (2, 5, '2027-05-04 21:00:00', '2027-05-04 22:30:00');
+  INSERT INTO turno_fijo (id_cliente, id_espacio, id_usuario_registro, primer_inicio, primer_fin)
+  VALUES (2, 5, 1, '2027-05-04 21:00:00', '2027-05-04 22:30:00');
   CALL anotar_caso('R22', 'Turno fijo de una hora y media, RN23 (ck_turno_fijo_horas)');
 
-  INSERT INTO reserva (id_cliente, id_turno_fijo, fecha_hora_inicio, fecha_hora_fin, monto_total, estado)
-  VALUES (2, @turno, '2027-05-04 21:00:00', '2027-05-04 22:00:00', 50000, 'Confirmada');
+  INSERT INTO reserva (id_cliente, id_usuario_registro, id_turno_fijo, fecha_hora_inicio, fecha_hora_fin, monto_total, estado)
+  VALUES (2, 1, @turno, '2027-05-04 21:00:00', '2027-05-04 22:00:00', 50000, 'Confirmada');
   CALL anotar_caso('R23', 'Dos reservas del mismo turno fijo en la misma semana (uq_reserva_turno_semana)');
 
-  INSERT INTO reserva (id_cliente, fecha_hora_inicio, fecha_hora_fin, monto_total, sin_cargo)
-  VALUES (1, '2027-05-05 18:00:00', '2027-05-05 22:00:00', 1000, TRUE);
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, sin_cargo)
+  VALUES (1, 1, '2027-05-05 18:00:00', '2027-05-05 22:00:00', 1000, TRUE);
   CALL anotar_caso('R24', 'Reserva sin cargo con monto, RN24 (ck_reserva_sin_cargo)');
+
+  -- Un empleado válido sin usuario, para los casos de usuarios (DER v7).
+  INSERT INTO domicilio (calle, numero, localidad) VALUES ('Otra calle de prueba', '2', 'Tucuman');
+  INSERT INTO empleado (id_domicilio, dni, nombre, apellido, cargo) VALUES (LAST_INSERT_ID(), '29000111', 'X', 'Y', 'Prueba');
+  SET @emp = LAST_INSERT_ID();
+  SET @error = NULL;
+
+  INSERT INTO usuario (id_empleado, id_perfil, nombre_usuario, clave_hash) VALUES (@emp, 2, 'admin', 'x');
+  CALL anotar_caso('R25', 'Nombre de usuario repetido (uq_usuario_nombre)');
+
+  INSERT INTO usuario (id_empleado, id_perfil, nombre_usuario, clave_hash) VALUES (1, 2, 'otro', 'x');
+  CALL anotar_caso('R26', 'Segundo usuario para el mismo empleado (uq_usuario_empleado)');
+
+  INSERT INTO usuario (id_empleado, id_perfil, nombre_usuario, clave_hash) VALUES (999, 2, 'otro', 'x');
+  CALL anotar_caso('R27', 'Usuario de un empleado que no existe (fk_usuario_empleado)');
+
+  INSERT INTO perfil_permiso (id_perfil, id_permiso) VALUES (1, 1);
+  CALL anotar_caso('R28', 'El mismo permiso dos veces en un perfil (pk_perfil_permiso)');
+
+  DELETE FROM perfil WHERE id_perfil = 2;
+  CALL anotar_caso('R29', 'Borrar un perfil que tiene usuarios (fk_usuario_perfil)');
+
+  DELETE FROM usuario WHERE id_usuario = 2;
+  CALL anotar_caso('R30', 'Borrar un usuario que registró reservas, RN26 (fk_reserva_usuario)');
+
+  INSERT INTO tarifa (id_espacio, id_usuario_registro, condicion, monto, fecha_desde, fecha_hasta)
+  VALUES (1, 1, 'Afiliado', 1000, '2026-10-01', '2026-09-01');
+  CALL anotar_caso('R31', 'Tarifa que termina antes de empezar, RN27 (ck_tarifa_vigencia)');
+
+  INSERT INTO empleado (id_domicilio, dni, nombre, apellido, cargo) VALUES (@dom, '28444555', 'X', 'Y', 'Prueba');
+  CALL anotar_caso('R32', 'DNI de empleado repetido (uq_empleado_dni)');
+
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total)
+  VALUES (1, 999, '2027-05-06 18:00:00', '2027-05-06 22:00:00', 1000);
+  CALL anotar_caso('R33', 'Reserva registrada por un usuario que no existe, RN25 (fk_reserva_usuario)');
 
   ROLLBACK;
 END //

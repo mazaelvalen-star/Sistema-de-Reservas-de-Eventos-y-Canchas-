@@ -263,8 +263,8 @@ El sistema estará organizado en diferentes partes, donde cada una tendrá una f
 Será la pantalla principal del sistema.
 
 Permitirá:
-- Acceder al sistema.
-- Visualizar las opciones principales.
+- Acceder al sistema con usuario y contraseña: cada empleado que lo usa tiene el suyo.
+- Visualizar las opciones principales que permite el perfil del usuario.
 - Ingresar a los diferentes módulos.
 
 ### 2. Gestión de clientes
@@ -493,10 +493,11 @@ La base de datos almacenará principalmente información relacionada con:
 - Clientes.
 - Afiliaciones.
 - Espacios.
-- Tarifas.
+- Tarifas y su historial de precios.
 - Reservas.
 - Fechas y horarios.
 - Estados de las reservas.
+- Empleados, usuarios, perfiles y permisos.
 
 Las diferentes tablas estarán relacionadas entre sí para garantizar que cada reserva pueda asociarse correctamente con su cliente, espacio y tarifa correspondiente.
 
@@ -517,6 +518,20 @@ Permitirá realizar las operaciones necesarias para:
 - Obtener la tarifa correspondiente según el tipo de cliente.
 
 La API permitirá organizar la lógica del sistema y facilitar la comunicación entre la interfaz utilizada por el usuario y la base de datos.
+
+---
+
+### 🔐 9. Módulo de Usuarios y Accesos
+
+Este módulo identificará a cada persona que usa el sistema. Aunque hoy lo use una sola persona de la administración, quien trabaja puede cambiar, y el sistema tiene que saber quién registró cada operación.
+
+Permitirá:
+
+- Registrar a los empleados del complejo y darles un usuario con contraseña.
+- Iniciar sesión con ese usuario y su contraseña.
+- Asignar a cada usuario un perfil, que define qué acciones puede realizar (por ejemplo, solo algunos perfiles pueden modificar las tarifas).
+- Dar de baja un usuario sin perder el registro de lo que hizo.
+- Registrar qué usuario cargó cada reserva, cada pago y cada cambio de precio.
 
 ## 📆 Cronograma Estimado
 

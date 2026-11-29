@@ -1,5 +1,7 @@
 using AtepReservas.Api.DTOs;
+using AtepReservas.Api.Seguridad;
 using AtepReservas.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AtepReservas.Api.Controllers;
@@ -24,6 +26,7 @@ public class PagosController : ControllerBase
     }
 
     /// <summary>POST /api/reservas/1/pagos → devuelve la reserva con el estado y el saldo nuevos.</summary>
+    [Authorize(Policy = Permisos.PagosRegistrar)]
     [HttpPost]
     public async Task<ActionResult<ReservaDetalleDto>> Registrar(int idReserva, PagoCrearDto dto)
     {

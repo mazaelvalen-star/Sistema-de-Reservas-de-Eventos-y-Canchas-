@@ -1,16 +1,16 @@
 -- =====================================================================
 --  Sistema de reservas del Complejo ATEP · Grupo N.º 5
---  01_esquema.sql — crea la base de datos y las 10 tablas del DER v6
+--  01_esquema.sql — crea la base de datos y las 15 tablas del DER v7
 --
---  Fuente: "DER Complejo ATEP", versión 6 (25/11/2026) del grupo.
---  La v5 sacó EMPLEADO y el acceso al sistema (USUARIO, PERFIL y PERMISO):
---  el 20/11/2026 el complejo confirmó que no hay sitio web y que el sistema
---  lo usa una sola persona de la administración, en una computadora.
---  La v6 suma TURNO_FIJO (RN22) y, en RESERVA, la semana del turno fijo y
---  las reservas sin cargo del gremio (RN24): las respuestas del 25/11/2026.
---  Las marcas SUPUESTO S4 y S6 son los supuestos del DER que falta
---  confirmar con el complejo. Están explicados en docs/supuestos.md,
---  junto con S2, S3 y S5, que el complejo respondió el 23/11/2026.
+--  Fuente: "DER Complejo ATEP", versión 7 (25/11/2026) del grupo.
+--  La v7 vuelve a poner el acceso al sistema: el 25/11/2026 la cátedra pidió
+--  que cada persona que lo usa entre con su usuario y su clave, para saber
+--  quién registró cada cosa (RN25). Por eso vuelven EMPLEADO, USUARIO,
+--  PERFIL y PERMISO, ahora con PERFIL_PERMISO (muchos a muchos), y TARIFA
+--  guarda el historial de precios (RN27). La v6 había sumado TURNO_FIJO y
+--  las reservas sin cargo del gremio (respuestas del complejo del 25/11/2026).
+--  Las marcas SUPUESTO S4, S6 y S8 son los supuestos del DER que falta
+--  confirmar con el complejo. Están explicados en docs/supuestos.md.
 --  Requiere MySQL 8.0.16 o superior: desde esa versión MySQL respeta
 --  las restricciones CHECK (antes las ignoraba sin avisar).
 --
@@ -28,10 +28,10 @@ CREATE DATABASE atep_reservas
 USE atep_reservas;
 
 -- ---------------------------------------------------------------------
---  Clientes: DOMICILIO y CLIENTE
+--  Personas: DOMICILIO, CLIENTE y EMPLEADO
 --  Los clientes no usan el sistema: los carga la administración.
---  SUPUESTO S6: cada cliente tiene un solo domicilio, y un domicilio es de
---  un solo cliente.
+--  SUPUESTO S6: cada persona tiene un solo domicilio, y un domicilio es de
+--  una sola persona.
 -- ---------------------------------------------------------------------
 CREATE TABLE domicilio (
   id_domicilio   INT          NOT NULL AUTO_INCREMENT,
@@ -65,6 +65,75 @@ CREATE TABLE cliente (
   CONSTRAINT ck_cliente_afiliado   CHECK (es_afiliado = FALSE OR nro_afiliado IS NOT NULL)
 );
 
+-- Las personas que trabajan en el complejo. Solo las que usan el sistema tienen usuario.
+CREATE TABLE empleado (
+  id_empleado   INT           NOT NULL AUTO_INCREMENT,
+  id_domicilio  INT           NOT NULL,
+  dni           VARCHAR(10)   NOT NULL,
+  nombre        VARCHAR(60)   NOT NULL,
+  apellido      VARCHAR(60)   NOT NULL,
+  telefono      VARCHAR(25)   NULL,
+  cargo         VARCHAR(60)   NOT NULL,                -- ej.: Administrativa, Jefe del complejo
+  activo        BOOLEAN       NOT NULL DEFAULT TRUE,   -- RN26: no se borra, se da de baja
+  CONSTRAINT pk_empleado            PRIMARY KEY (id_empleado),
+  CONSTRAINT uq_empleado_dni        UNIQUE (dni),
+  CONSTRAINT uq_empleado_domicilio  UNIQUE (id_domicilio),   -- uno a uno, como en CLIENTE (S6)
+  CONSTRAINT fk_empleado_domicilio  FOREIGN KEY (id_domicilio) REFERENCES domicilio (id_domicilio),
+  CONSTRAINT ck_empleado_dni        CHECK (dni REGEXP '^[0-9]{7,8}$')
+);
+
+-- ---------------------------------------------------------------------
+--  Acceso al sistema: PERFIL, PERMISO, PERFIL_PERMISO y USUARIO
+--  RN25: cada persona que usa el sistema entra con su usuario y su clave,
+--  y lo que registra queda a su nombre.
+--  RN19: cada usuario tiene un perfil, y el perfil dice qué puede hacer.
+-- ---------------------------------------------------------------------
+CREATE TABLE perfil (
+  id_perfil    INT           NOT NULL AUTO_INCREMENT,
+  nombre       VARCHAR(50)   NOT NULL,
+  descripcion  VARCHAR(200)  NULL,
+  CONSTRAINT pk_perfil         PRIMARY KEY (id_perfil),
+  CONSTRAINT uq_perfil_nombre  UNIQUE (nombre)
+);
+
+CREATE TABLE permiso (
+  id_permiso   INT           NOT NULL AUTO_INCREMENT,
+  codigo       VARCHAR(50)   NOT NULL,   -- lo que pide la API, ej. TARIFAS_GESTIONAR
+  descripcion  VARCHAR(150)  NOT NULL,
+  CONSTRAINT pk_permiso         PRIMARY KEY (id_permiso),
+  CONSTRAINT uq_permiso_codigo  UNIQUE (codigo)
+);
+
+-- Muchos a muchos: un perfil tiene varios permisos y un permiso puede estar en varios perfiles.
+-- La clave primaria compuesta impide repetir el mismo permiso en un perfil.
+CREATE TABLE perfil_permiso (
+  id_perfil   INT  NOT NULL,
+  id_permiso  INT  NOT NULL,
+  CONSTRAINT pk_perfil_permiso          PRIMARY KEY (id_perfil, id_permiso),
+  -- CASCADE: si se borra un perfil (solo se puede si no tiene usuarios), se van sus permisos.
+  CONSTRAINT fk_perfil_permiso_perfil   FOREIGN KEY (id_perfil) REFERENCES perfil (id_perfil) ON DELETE CASCADE,
+  CONSTRAINT fk_perfil_permiso_permiso  FOREIGN KEY (id_permiso) REFERENCES permiso (id_permiso)
+);
+
+CREATE TABLE usuario (
+  id_usuario      INT           NOT NULL AUTO_INCREMENT,
+  id_empleado     INT           NOT NULL,     -- todo usuario es de un empleado
+  id_perfil       INT           NOT NULL,     -- RN19: un solo perfil
+  nombre_usuario  VARCHAR(50)   NOT NULL,     -- con el que inicia sesión
+  clave_hash      VARCHAR(255)  NOT NULL,     -- nunca la clave: su hash con sal (PBKDF2)
+  activo          BOOLEAN       NOT NULL DEFAULT TRUE,   -- RN26: dado de baja, no entra
+  fecha_alta      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ultimo_ingreso  DATETIME      NULL,
+  CONSTRAINT pk_usuario           PRIMARY KEY (id_usuario),
+  CONSTRAINT uq_usuario_nombre    UNIQUE (nombre_usuario),
+  -- UNIQUE sobre la FK: un empleado tiene a lo sumo un usuario (uno a uno).
+  -- SUPUESTO S8: un usuario por empleado y un perfil por usuario.
+  CONSTRAINT uq_usuario_empleado  UNIQUE (id_empleado),
+  CONSTRAINT fk_usuario_empleado  FOREIGN KEY (id_empleado) REFERENCES empleado (id_empleado),
+  -- Sin ON DELETE: MySQL usa RESTRICT y no deja borrar un perfil que tiene usuarios.
+  CONSTRAINT fk_usuario_perfil    FOREIGN KEY (id_perfil) REFERENCES perfil (id_perfil)
+);
+
 -- ---------------------------------------------------------------------
 --  Lo que se alquila: ESPACIO y su TARIFA
 -- ---------------------------------------------------------------------
@@ -82,19 +151,30 @@ CREATE TABLE espacio (
 );
 
 -- S3 (confirmado): hay un precio por espacio y condición, que no cambia por día ni por
--- horario; en las canchas es el precio de una hora (RN07). Cuando cambia, se actualizan el
--- monto y la fecha, y las reservas sin pagar del todo pasan al precio nuevo (RN21).
+-- horario; en las canchas es el precio de una hora (RN07).
+-- RN27: cuando el precio cambia, el anterior no se pisa: se le pone fecha_hasta y se agrega
+-- una fila nueva. La tarifa vigente es la que tiene fecha_hasta en NULL. Las reservas que no
+-- están pagadas del todo pasan al precio vigente (RN21).
 CREATE TABLE tarifa (
   id_tarifa            INT            NOT NULL AUTO_INCREMENT,
   id_espacio           INT            NOT NULL,
+  id_usuario_registro  INT            NOT NULL,   -- RN25: quién cargó el precio
   condicion            VARCHAR(20)    NOT NULL,   -- Afiliado / NoAfiliado
   monto                DECIMAL(12,2)  NOT NULL,   -- DECIMAL y no FLOAT: con plata no se redondea
-  fecha_actualizacion  DATE           NOT NULL,
-  CONSTRAINT pk_tarifa                   PRIMARY KEY (id_tarifa),
-  CONSTRAINT uq_tarifa_espacio_condicion UNIQUE (id_espacio, condicion),
-  CONSTRAINT fk_tarifa_espacio           FOREIGN KEY (id_espacio) REFERENCES espacio (id_espacio),
-  CONSTRAINT ck_tarifa_condicion         CHECK (condicion IN ('Afiliado', 'NoAfiliado')),
-  CONSTRAINT ck_tarifa_monto             CHECK (monto > 0)
+  fecha_desde          DATE           NOT NULL,   -- primer día en que vale
+  fecha_hasta          DATE           NULL,       -- último día en que valió; NULL = vigente
+  -- Columna calculada por MySQL: 1 si la tarifa está vigente y NULL si no. Junto con el
+  -- UNIQUE de abajo, cada espacio y condición tiene a lo sumo una tarifa vigente
+  -- (las filas con NULL no chocan entre sí). La API no la usa.
+  vigente              TINYINT        AS (CASE WHEN fecha_hasta IS NULL THEN 1 END) VIRTUAL,
+  CONSTRAINT pk_tarifa             PRIMARY KEY (id_tarifa),
+  CONSTRAINT uq_tarifa_vigente     UNIQUE (id_espacio, condicion, vigente),
+  CONSTRAINT uq_tarifa_desde       UNIQUE (id_espacio, condicion, fecha_desde),
+  CONSTRAINT fk_tarifa_espacio     FOREIGN KEY (id_espacio) REFERENCES espacio (id_espacio),
+  CONSTRAINT fk_tarifa_usuario     FOREIGN KEY (id_usuario_registro) REFERENCES usuario (id_usuario),
+  CONSTRAINT ck_tarifa_condicion   CHECK (condicion IN ('Afiliado', 'NoAfiliado')),
+  CONSTRAINT ck_tarifa_monto       CHECK (monto > 0),
+  CONSTRAINT ck_tarifa_vigencia    CHECK (fecha_hasta IS NULL OR fecha_hasta >= fecha_desde)
 );
 
 CREATE TABLE tipo_pago (
@@ -112,16 +192,18 @@ CREATE TABLE tipo_pago (
 --  y, si una semana no van, se cancela esa reserva.
 -- ---------------------------------------------------------------------
 CREATE TABLE turno_fijo (
-  id_turno_fijo   INT       NOT NULL AUTO_INCREMENT,
-  id_cliente      INT       NOT NULL,
-  id_espacio      INT       NOT NULL,   -- una cancha (lo controla la API: RN22)
-  primer_inicio   DATETIME  NOT NULL,   -- el primer turno; se repite cada 7 días
-  primer_fin      DATETIME  NOT NULL,
-  fecha_baja      DATE      NULL,       -- cuando dejan de venir; NULL = sigue activo
-  fecha_registro  DATETIME  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  id_turno_fijo        INT       NOT NULL AUTO_INCREMENT,
+  id_cliente           INT       NOT NULL,
+  id_espacio           INT       NOT NULL,   -- una cancha (lo controla la API: RN22)
+  id_usuario_registro  INT       NOT NULL,   -- RN25: quién lo registró; también firma las semanas nuevas
+  primer_inicio        DATETIME  NOT NULL,   -- el primer turno; se repite cada 7 días
+  primer_fin           DATETIME  NOT NULL,
+  fecha_baja           DATE      NULL,       -- cuando dejan de venir; NULL = sigue activo
+  fecha_registro       DATETIME  NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_turno_fijo          PRIMARY KEY (id_turno_fijo),
   CONSTRAINT fk_turno_fijo_cliente  FOREIGN KEY (id_cliente) REFERENCES cliente (id_cliente),
   CONSTRAINT fk_turno_fijo_espacio  FOREIGN KEY (id_espacio) REFERENCES espacio (id_espacio),
+  CONSTRAINT fk_turno_fijo_usuario  FOREIGN KEY (id_usuario_registro) REFERENCES usuario (id_usuario),
   CONSTRAINT ck_turno_fijo_horario  CHECK (primer_fin > primer_inicio),
   -- RN23: las canchas se reservan por horas enteras.
   CONSTRAINT ck_turno_fijo_horas    CHECK (MOD(TIMESTAMPDIFF(MINUTE, primer_inicio, primer_fin), 60) = 0)
@@ -131,21 +213,23 @@ CREATE TABLE turno_fijo (
 --  El centro del modelo: RESERVA, sus espacios y sus pagos
 -- ---------------------------------------------------------------------
 CREATE TABLE reserva (
-  id_reserva          INT            NOT NULL AUTO_INCREMENT,
-  id_cliente          INT            NOT NULL,
-  id_turno_fijo       INT            NULL,       -- RN22: la semana de un turno fijo; NULL en las demás
-  fecha_hora_inicio   DATETIME       NOT NULL,   -- S2: horario con inicio y fin. Fecha y hora juntas,
-  fecha_hora_fin      DATETIME       NOT NULL,   -- porque un evento puede terminar a las 4 del día siguiente
-  ingreso_decoracion  DATETIME       NULL,       -- RN17: ocupa el espacio desde esta hora
-  tipo_evento         VARCHAR(60)    NULL,
-  cantidad_invitados  INT            NULL,       -- RN16: se informa al dejar la seña
-  detalle_armado      VARCHAR(500)   NULL,       -- RN16: cómo quiere las mesas
-  monto_total         DECIMAL(12,2)  NOT NULL,   -- RN07; sigue la tarifa hasta pagarse del todo (RN21)
-  sin_cargo           BOOLEAN        NOT NULL DEFAULT FALSE,   -- RN24: actividad del gremio u otra cortesía
-  estado              VARCHAR(20)    NOT NULL DEFAULT 'Pendiente',
-  fecha_registro      DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  id_reserva           INT            NOT NULL AUTO_INCREMENT,
+  id_cliente           INT            NOT NULL,   -- el titular de la reserva
+  id_usuario_registro  INT            NOT NULL,   -- RN25: el empleado que la registró
+  id_turno_fijo        INT            NULL,       -- RN22: la semana de un turno fijo; NULL en las demás
+  fecha_hora_inicio    DATETIME       NOT NULL,   -- S2: horario con inicio y fin. Fecha y hora juntas,
+  fecha_hora_fin       DATETIME       NOT NULL,   -- porque un evento puede terminar a las 4 del día siguiente
+  ingreso_decoracion   DATETIME       NULL,       -- RN17: ocupa el espacio desde esta hora
+  tipo_evento          VARCHAR(60)    NULL,
+  cantidad_invitados   INT            NULL,       -- RN16: se informa al dejar la seña
+  detalle_armado       VARCHAR(500)   NULL,       -- RN16: cómo quiere las mesas
+  monto_total          DECIMAL(12,2)  NOT NULL,   -- RN07; sigue la tarifa hasta pagarse del todo (RN21)
+  sin_cargo            BOOLEAN        NOT NULL DEFAULT FALSE,   -- RN24: actividad del gremio u otra cortesía
+  estado               VARCHAR(20)    NOT NULL DEFAULT 'Pendiente',
+  fecha_registro       DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_reserva             PRIMARY KEY (id_reserva),
   CONSTRAINT fk_reserva_cliente     FOREIGN KEY (id_cliente) REFERENCES cliente (id_cliente),
+  CONSTRAINT fk_reserva_usuario     FOREIGN KEY (id_usuario_registro) REFERENCES usuario (id_usuario),
   CONSTRAINT fk_reserva_turno_fijo  FOREIGN KEY (id_turno_fijo) REFERENCES turno_fijo (id_turno_fijo),
   -- Un turno fijo tiene una sola reserva por semana.
   CONSTRAINT uq_reserva_turno_semana UNIQUE (id_turno_fijo, fecha_hora_inicio),
@@ -177,14 +261,16 @@ CREATE TABLE reserva_espacio (
 CREATE INDEX ix_re_espacio ON reserva_espacio (id_espacio, id_reserva);
 
 CREATE TABLE pago (
-  id_pago     INT          NOT NULL AUTO_INCREMENT,
-  id_reserva  INT          NOT NULL,
-  nro_ticket  VARCHAR(30)  NULL,
-  fecha       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  concepto    VARCHAR(60)  NOT NULL,   -- ej.: Seña, Pago a cuenta, Saldo
+  id_pago              INT          NOT NULL AUTO_INCREMENT,
+  id_reserva           INT          NOT NULL,
+  id_usuario_registro  INT          NOT NULL,   -- RN25: quién cobró
+  nro_ticket           VARCHAR(30)  NULL,
+  fecha                DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  concepto             VARCHAR(60)  NOT NULL,   -- ej.: Seña, Pago a cuenta, Saldo
   CONSTRAINT pk_pago          PRIMARY KEY (id_pago),
   -- Sin CASCADE a propósito: un pago es un registro de plata y nunca se borra en cadena.
-  CONSTRAINT fk_pago_reserva  FOREIGN KEY (id_reserva) REFERENCES reserva (id_reserva)
+  CONSTRAINT fk_pago_reserva  FOREIGN KEY (id_reserva) REFERENCES reserva (id_reserva),
+  CONSTRAINT fk_pago_usuario  FOREIGN KEY (id_usuario_registro) REFERENCES usuario (id_usuario)
 );
 
 -- Un pago se divide en detalles, uno por medio de pago: por ejemplo, la seña

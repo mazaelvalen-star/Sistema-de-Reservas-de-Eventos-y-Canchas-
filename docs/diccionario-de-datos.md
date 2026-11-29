@@ -1,6 +1,7 @@
 # Diccionario de datos
 
-Describe las 10 tablas de la base `atep_reservas`, que implementa el DER v6. La estructura sale de
+Describe las 15 tablas de la base `atep_reservas`, que implementa el DER v7 (el modelo relacional está en
+[modelo-relacional.md](modelo-relacional.md)). La estructura sale de
 `database/01_esquema.sql`; si se cambia una tabla ahí, hay que actualizar también esta página.
 
 Cómo leer las tablas:
@@ -33,23 +34,32 @@ Además:
 
 ## tarifa
 
-El precio de cada espacio para afiliados y para no afiliados. Hay una sola fila por espacio y condición, porque
-el precio no cambia por día ni por horario (S3, confirmado). Cuando cambia, las reservas que todavía no están
-pagadas del todo pasan al precio nuevo (RN21).
+El precio de cada espacio para afiliados y para no afiliados, con su historial (RN27). El precio no cambia por
+día ni por horario (S3, confirmado): en cada momento hay uno solo por espacio y condición, el vigente. Cuando
+cambia, la fila vigente se cierra (`fecha_hasta` = el día anterior) y se agrega otra con el precio nuevo, así
+queda registrado cuánto valía cada cosa y quién lo cargó. Las reservas que todavía no están pagadas del todo
+pasan al precio nuevo (RN21).
 
 | Columna | Tipo | Obligatorio | Clave | Qué guarda |
 | --- | --- | --- | --- | --- |
 | `id_tarifa` | INT | Sí | PK | Identificador de la tarifa. |
 | `id_espacio` | INT | Sí | FK → espacio, UQ compuesta | Espacio al que corresponde el precio. |
+| `id_usuario_registro` | INT | Sí | FK → usuario | Quién cargó el precio (RN25). |
 | `condicion` | VARCHAR(20) | Sí | UQ compuesta | Afiliado o NoAfiliado. |
 | `monto` | DECIMAL(12,2) | Sí | — | Precio del espacio para esa condición, en pesos: por evento, o por hora en las canchas (RN07). |
-| `fecha_actualizacion` | DATE | Sí | — | Día del último cambio de precio. |
+| `fecha_desde` | DATE | Sí | UQ compuesta | Primer día en que vale el precio. |
+| `fecha_hasta` | DATE | No | — | Último día en que valió. Vacío = es el precio vigente. |
+| `vigente` | TINYINT | — | UQ compuesta | Columna calculada por MySQL: 1 si `fecha_hasta` está vacía, NULL si no. No se carga: existe para el UNIQUE de abajo. |
 
 Además:
 
-- `uq_tarifa_espacio_condicion`: no se repite la combinación de `id_espacio` y `condicion`.
+- `uq_tarifa_vigente`: a lo sumo una tarifa vigente por espacio y condición (RN27). Las filas con `vigente` en
+  NULL, las del historial, no chocan entre sí.
+- `uq_tarifa_desde`: un espacio no tiene dos precios que empiecen el mismo día para la misma condición. Si el
+  precio se corrige el mismo día en que empezó, se cambia esa fila.
 - `ck_tarifa_condicion`: la condición es Afiliado o NoAfiliado.
 - `ck_tarifa_monto`: el monto es mayor a cero.
+- `ck_tarifa_vigencia`: `fecha_hasta` no es anterior a `fecha_desde`.
 
 ## cliente
 
@@ -74,7 +84,7 @@ Además:
 
 ## domicilio
 
-La dirección de un cliente. Cada domicilio es de un solo cliente (S6).
+La dirección de un cliente o de un empleado. Cada domicilio es de una sola persona (S6).
 
 | Columna | Tipo | Obligatorio | Clave | Qué guarda |
 | --- | --- | --- | --- | --- |
@@ -94,6 +104,7 @@ El centro del modelo: une al cliente con los espacios, el horario y los pagos.
 | --- | --- | --- | --- | --- |
 | `id_reserva` | INT | Sí | PK | Identificador de la reserva. |
 | `id_cliente` | INT | Sí | FK → cliente | Titular de la reserva. En una actividad del gremio, quien la organiza (C14). |
+| `id_usuario_registro` | INT | Sí | FK → usuario | Quién la registró en el sistema (RN25). No es el titular: es el empleado que la cargó. |
 | `id_turno_fijo` | INT | No | FK → turno_fijo, UQ compuesta | Si es la semana de un turno fijo, cuál (RN22). Vacío en las demás reservas. |
 | `fecha_hora_inicio` | DATETIME | Sí | UQ compuesta | Cuándo empieza el evento. |
 | `fecha_hora_fin` | DATETIME | Sí | — | Cuándo termina. Puede ser del día siguiente: los eventos terminan a las 4:00. |
@@ -127,6 +138,7 @@ y, si una semana no van, se cancela esa reserva.
 | `id_turno_fijo` | INT | Sí | PK | Identificador del turno. |
 | `id_cliente` | INT | Sí | FK → cliente | Quién juega. Paga la tarifa de su condición (RN07, RN08). |
 | `id_espacio` | INT | Sí | FK → espacio | La cancha. La API controla que sea una cancha. |
+| `id_usuario_registro` | INT | Sí | FK → usuario | Quién lo registró (RN25). Las semanas que el sistema renueva solo quedan a su nombre. |
 | `primer_inicio` | DATETIME | Sí | — | Cuándo empieza el primer turno. Se repite cada 7 días: el día de la semana y la hora salen de acá. |
 | `primer_fin` | DATETIME | Sí | — | Cuándo termina el primer turno. Siempre horas enteras (RN23). |
 | `fecha_baja` | DATE | No | — | Cuando dejan de venir. Vacío = el turno sigue. |
@@ -160,6 +172,7 @@ Cada pago de una reserva: la seña, un pago a cuenta o el saldo. Su total es la 
 | --- | --- | --- | --- | --- |
 | `id_pago` | INT | Sí | PK | Identificador del pago. |
 | `id_reserva` | INT | Sí | FK → reserva | Reserva que se está pagando. |
+| `id_usuario_registro` | INT | Sí | FK → usuario | Quién cobró y registró el pago (RN25). |
 | `nro_ticket` | VARCHAR(30) | No | — | Número de comprobante que entrega el complejo. |
 | `fecha` | DATETIME | Sí | — | Cuándo se registró el pago. Por defecto, el momento en que se guarda. |
 | `concepto` | VARCHAR(60) | Sí | — | Seña, Pago a cuenta o Saldo. |
@@ -189,6 +202,78 @@ Los medios de pago que acepta el complejo.
 | `id_tipo_pago` | INT | Sí | PK | Identificador del medio de pago. |
 | `nombre` | VARCHAR(40) | Sí | UQ | Efectivo, Transferencia... No se repite. |
 | `activo` | BOOLEAN | Sí | — | FALSE = dado de baja: no se acepta en pagos nuevos. Por defecto, TRUE. |
+
+## empleado
+
+Las personas que trabajan en el complejo. Un empleado que usa el sistema tiene su usuario (RN25). No se borra:
+se da de baja, porque su usuario quedó anotado en lo que registró (RN26).
+
+| Columna | Tipo | Obligatorio | Clave | Qué guarda |
+| --- | --- | --- | --- | --- |
+| `id_empleado` | INT | Sí | PK | Identificador del empleado. |
+| `id_domicilio` | INT | Sí | FK → domicilio, UQ | Su domicilio, igual que en `cliente` (S6). |
+| `dni` | VARCHAR(10) | Sí | UQ | Solo números, de 7 u 8 dígitos. No se repite. |
+| `nombre` | VARCHAR(60) | Sí | — | Nombre. |
+| `apellido` | VARCHAR(60) | Sí | — | Apellido. |
+| `telefono` | VARCHAR(25) | No | — | Teléfono de contacto. |
+| `cargo` | VARCHAR(60) | Sí | — | Su puesto, por ejemplo «Encargada de administración». |
+| `activo` | BOOLEAN | Sí | — | FALSE = dado de baja: su usuario tampoco puede entrar (RN26). Por defecto, TRUE. |
+
+Además:
+
+- `ck_empleado_dni`: el DNI tiene 7 u 8 dígitos, sin puntos.
+
+## usuario
+
+Con lo que un empleado inicia sesión (RN25). Cada usuario es de un empleado y tiene un perfil, que dice qué
+puede hacer (RN19). No se borra: se da de baja (RN26).
+
+| Columna | Tipo | Obligatorio | Clave | Qué guarda |
+| --- | --- | --- | --- | --- |
+| `id_usuario` | INT | Sí | PK | Identificador del usuario. |
+| `id_empleado` | INT | Sí | FK → empleado, UQ | De quién es. Un empleado tiene a lo sumo un usuario (S8). |
+| `id_perfil` | INT | Sí | FK → perfil | Su perfil. Uno solo (S8). |
+| `nombre_usuario` | VARCHAR(50) | Sí | UQ | Con el que inicia sesión. No se repite, sin importar mayúsculas. |
+| `clave_hash` | VARCHAR(255) | Sí | — | La clave no se guarda: se guarda su hash con sal (PBKDF2), que no se puede volver atrás. |
+| `activo` | BOOLEAN | Sí | — | FALSE = dado de baja: no puede iniciar sesión y su token deja de valer (RN26). Por defecto, TRUE. |
+| `fecha_alta` | DATETIME | Sí | — | Cuándo se creó. Por defecto, el momento en que se guarda. |
+| `ultimo_ingreso` | DATETIME | No | — | La última vez que inició sesión. Vacío = nunca entró. |
+
+## perfil
+
+Un rol dentro del sistema, por ejemplo Administrador. Tiene los permisos que se le asignan, sin jerarquía
+(RN19; S7 sigue descartado).
+
+| Columna | Tipo | Obligatorio | Clave | Qué guarda |
+| --- | --- | --- | --- | --- |
+| `id_perfil` | INT | Sí | PK | Identificador del perfil. |
+| `nombre` | VARCHAR(50) | Sí | UQ | Nombre del perfil. No se repite. |
+| `descripcion` | VARCHAR(200) | No | — | Para qué es. |
+
+## permiso
+
+Cada cosa que se puede habilitar, por ejemplo `TARIFAS_GESTIONAR` (RN12). Los códigos los usa la API: se cargan
+con los datos iniciales y no se crean desde el sistema. Consultar no pide permiso: alcanza con haber iniciado
+sesión.
+
+| Columna | Tipo | Obligatorio | Clave | Qué guarda |
+| --- | --- | --- | --- | --- |
+| `id_permiso` | INT | Sí | PK | Identificador del permiso. |
+| `codigo` | VARCHAR(50) | Sí | UQ | El código que controla la API. No se repite. |
+| `descripcion` | VARCHAR(150) | Sí | — | Qué habilita. |
+
+## perfil_permiso
+
+Tabla intermedia de la relación muchos a muchos entre `perfil` y `permiso`: qué permisos tiene cada perfil.
+Cuáles van en cada perfil es un supuesto (C18).
+
+| Columna | Tipo | Obligatorio | Clave | Qué guarda |
+| --- | --- | --- | --- | --- |
+| `id_perfil` | INT | Sí | PK, FK → perfil | El perfil. Si se borra el perfil, se borran sus filas (`ON DELETE CASCADE`). |
+| `id_permiso` | INT | Sí | PK, FK → permiso | El permiso que tiene. |
+
+La clave primaria es compuesta: las dos columnas juntas. Así un perfil no puede tener dos veces el mismo
+permiso.
 
 ## Índices agregados
 

@@ -9,9 +9,13 @@
 //    2. Levantar la API:   dotnet run --project src/AtepReservas.Api
 //    3. En otra terminal:  dotnet run --project tests/PruebasApi
 //
-//  Los casos dependen de los datos iniciales (clientes 1 y 2, espacios 1 a 7),
-//  por eso la base tiene que estar recién creada.
+//  Los casos dependen de los datos iniciales (clientes 1 y 2, espacios 1 a 7,
+//  usuarios admin y administrativo), por eso la base tiene que estar recién creada.
+//  Todo pide haber iniciado sesión (RN25): las pruebas entran como el
+//  administrador y mandan su token en cada pedido.
 // =====================================================================
+using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -19,8 +23,11 @@ using System.Text.Json;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 var url = args.Length > 0 ? args[0] : "http://localhost:5080";
+// Dos clientes HTTP: «http» para los pedidos sueltos, siempre como el administrador, y el del
+// Probador, que en cada caso manda el token que diga p.Token (o ninguno, si es null).
 using var http = new HttpClient { BaseAddress = new Uri(url) };
-var p = new Probador(http);
+using var httpCasos = new HttpClient { BaseAddress = new Uri(url) };
+var p = new Probador(httpCasos);
 
 // Las reservas de prueba se cargan a partir de dentro de 30 días, así los casos
 // siguen sirviendo cualquier día en que se corran. F(0, 20) = ese día a las 20:00;
@@ -34,10 +41,34 @@ const int Maria = 1;          // cliente afiliada
 const int Juan = 2;           // cliente no afiliado
 const int Quincho1 = 2, Quincho2 = 3, Cantina = 4, Futbol = 5, Basquet = 6, Padel = 7;
 const int Efectivo = 1, Transferencia = 2;
+const int PerfilAdministrador = 1, PerfilAdministrativo = 2;
+const string ClaveAdmin = "Admin.2026", ClaveAdministrativo = "Atep.2026";   // usuarios de prueba
+var hoy = DateTime.Today.ToString("yyyy-MM-dd");
+var ayer = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
 
-// ---------------------------------------------------------------- estado inicial
+// ---------------------------------------------------------------- inicio de sesión y estado inicial
+string tokenAdmin;
 try
 {
+    var login = await http.PostAsJsonAsync("/api/auth/login", new { nombreUsuario = "admin", clave = ClaveAdmin });
+    if (login.StatusCode == HttpStatusCode.NotFound)
+    {
+        Console.WriteLine($"La API que está en {url} es de una versión anterior, sin inicio de sesión.");
+        Console.WriteLine("Frenala, bajá los últimos cambios del repositorio y volvé a levantarla.");
+        return 2;
+    }
+    if (login.StatusCode == HttpStatusCode.Unauthorized)
+    {
+        Console.WriteLine("El usuario «admin» de los datos iniciales no pudo iniciar sesión. Volvé a correr");
+        Console.WriteLine("database/01_esquema.sql y database/02_datos_iniciales.sql, y después corré las pruebas de nuevo.");
+        return 2;
+    }
+    login.EnsureSuccessStatusCode();
+    tokenAdmin = Token(await login.Content.ReadFromJsonAsync<JsonElement>())
+        ?? throw new InvalidOperationException("El login no devolvió un token.");
+    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokenAdmin);
+    p.Token = tokenAdmin;
+
     var reservas = await http.GetFromJsonAsync<JsonElement>("/api/reservas");
     var clientes = await http.GetFromJsonAsync<JsonElement>("/api/clientes");
     var espacios = await http.GetFromJsonAsync<JsonElement>("/api/espacios");
@@ -67,6 +98,35 @@ catch (HttpRequestException)
 
 Console.WriteLine($"Pruebas contra {url} · {DateTime.Now:dd/MM/yyyy HH:mm}");
 Console.WriteLine();
+
+// ================================================================= INICIO DE SESIÓN
+p.Titulo("Inicio de sesión y permisos");
+await p.Post("SES-01", "RN25", "Iniciar sesión con usuario y clave: devuelve el token, el perfil y sus permisos", "/api/auth/login",
+    new { nombreUsuario = "admin", clave = ClaveAdmin }, 200,
+    j => Token(j) is { Length: > 0 } && Txt(j.GetProperty("usuario"), "perfil") == "Administrador"
+         && j.GetProperty("usuario").GetProperty("permisos").GetArrayLength() == 7);
+var claveIncorrecta = await p.Post("SES-02", "RN25", "Clave incorrecta", "/api/auth/login",
+    new { nombreUsuario = "admin", clave = "otra-clave" }, 401, j => Regla(j, "CREDENCIALES"));
+await p.Post("SES-03", "RN25", "Usuario que no existe: el mismo mensaje que con la clave incorrecta, así no se sabe qué usuarios hay",
+    "/api/auth/login", new { nombreUsuario = "nadie", clave = ClaveAdmin }, 401,
+    j => Regla(j, "CREDENCIALES") && Txt(j, "detail") == Txt(claveIncorrecta, "detail"));
+p.Token = null;
+await p.Get("SES-04", "RN25", "Sin iniciar sesión no se puede consultar nada", "/api/reservas", 401, j => Regla(j, "SESION"));
+p.Token = "esto-no.es-un.token";
+await p.Get("SES-05", "RN25", "Con un token inventado, tampoco", "/api/reservas", 401, j => Regla(j, "SESION"));
+p.Token = tokenAdmin;
+await p.Get("SES-06", "RN25", "Quién inició sesión: su usuario, su empleado y su perfil", "/api/auth/yo", 200,
+    j => Txt(j, "nombreUsuario") == "admin" && Txt(j, "empleado") == "Díaz, Laura" && Txt(j, "perfil") == "Administrador");
+var tokenAdministrativo = Token(await p.Post("SES-07", "RN19", "Inicia sesión el administrativo: su perfil tiene tres permisos",
+    "/api/auth/login", new { nombreUsuario = "administrativo", clave = ClaveAdministrativo }, 200,
+    j => j.GetProperty("usuario").GetProperty("permisos").GetArrayLength() == 3));
+p.Token = tokenAdministrativo;
+await p.Get("SES-08", "RN19", "Consultar no pide permisos: el administrativo ve la lista de precios", "/api/tarifas", 200,
+    j => j.GetArrayLength() == 14);
+await p.Put("SES-09", "RN12", "El administrativo no puede cambiar un precio: su perfil no tiene ese permiso",
+    $"/api/espacios/{Quincho1}/tarifas/Afiliado", new { monto = 1 }, 403, j => Regla(j, "PERMISO"));
+await p.Get("SES-10", "RN19", "Tampoco puede ver ni gestionar los usuarios", "/api/usuarios", 403, j => Regla(j, "PERMISO"));
+p.Token = tokenAdmin;
 
 // ================================================================= ESPACIOS
 p.Titulo("Espacios");
@@ -125,12 +185,12 @@ await p.Get("CLI-13", "RF06", "El cliente eliminado ya no existe", $"/api/client
 
 // ================================================================= RESERVAS
 p.Titulo("Reservas");
-var reservaJuan = Id(await p.Post("RES-01", "RN05", "Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado y una seña mínima de $50.000",
+var reservaJuan = Id(await p.Post("RES-01", "RN05", "Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado, una seña mínima de $50.000 y anotado quién la registró",
     "/api/reservas",
     new { idCliente = Juan, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(0, 20), fechaHoraFin = F(0, 23),
           tipoEvento = "Cumpleaños", cantidadInvitados = 30 }, 201,
     j => Txt(j, "estado") == "Pendiente" && Num(j, "montoTotal") == 150000 && Num(j, "seniaRequerida") == 50000
-         && Num(j, "saldo") == 150000 && !EsNull(j, "vencePendiente")), "idReserva");
+         && Num(j, "saldo") == 150000 && !EsNull(j, "vencePendiente") && Txt(j, "registradaPor") == "admin"), "idReserva");
 await p.Post("RES-02", "RN06", "Sin seña no se guarda la fecha: otra reserva del Quincho 1 que se pisa (22 a 02) también entra",
     "/api/reservas",
     new { idCliente = Maria, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(0, 22), fechaHoraFin = F(0, 26) }, 201,
@@ -234,8 +294,9 @@ await p.Post("PAG-03", "RF16", "Pago mayor al saldo", pagos,
 await p.Post("PAG-04", "RF16", "Medio de pago que no existe", pagos,
     new { concepto = "Saldo", detalles = new[] { new { idTipoPago = 99, monto = 1000 } } }, 422, j => Regla(j, "TIPO_PAGO"));
 await p.Post("PAG-05", "RF16", "Pago sin detalles", pagos, new { concepto = "Saldo", detalles = Array.Empty<object>() }, 400);
-await p.Get("PAG-06", "RF18", "Consultar los pagos: son dos, y el segundo tiene dos detalles", pagos, 200,
-    j => j.GetArrayLength() == 2 && j[1].GetProperty("detalles").GetArrayLength() == 2 && Num(j[1], "total") == 55000);
+await p.Get("PAG-06", "RF18", "Consultar los pagos: son dos, el segundo tiene dos detalles y cada uno dice quién lo cobró", pagos, 200,
+    j => j.GetArrayLength() == 2 && j[1].GetProperty("detalles").GetArrayLength() == 2 && Num(j[1], "total") == 55000
+         && j.EnumerateArray().All(pago => Txt(pago, "registradoPor") == "admin"));
 await p.Post("PAG-07", "RF16", "Pagar el saldo completo", pagos,
     new { concepto = "Saldo", detalles = new[] { new { idTipoPago = Transferencia, monto = 75000 } } }, 201,
     j => Num(j, "saldo") == 0 && Txt(j, "estado") == "Confirmada");
@@ -287,27 +348,41 @@ await p.Get("TAR-02", "RF07", "Lista de precios para no afiliados", "/api/tarifa
     j => j.GetArrayLength() == 7);
 await p.Get("TAR-03", "S3", "Un espacio tiene dos tarifas, una por condición", $"/api/espacios/{Quincho1}/tarifas", 200,
     j => j.GetArrayLength() == 2);
-await p.Put("TAR-04", "RF08", "Cambiar una tarifa: guarda el monto y la fecha de hoy", $"/api/espacios/{Quincho1}/tarifas/NoAfiliado",
-    new { monto = 180000 }, 200,
-    j => Num(j, "monto") == 180000 && Txt(j, "fechaActualizacion") == DateTime.Today.ToString("yyyy-MM-dd"));
-await p.Get("TAR-05", "RN21", "La reserva pagada del todo conserva su precio ($150.000)", $"/api/reservas/{reservaJuan}", 200,
+await p.Put("TAR-04", "RN27", "Cambiar un precio: el nuevo vale desde hoy y queda anotado quién lo cambió",
+    $"/api/espacios/{Quincho1}/tarifas/NoAfiliado", new { monto = 180000 }, 200,
+    j => Num(j, "monto") == 180000 && Txt(j, "fechaDesde") == hoy && EsNull(j, "fechaHasta") && Txt(j, "registradaPor") == "admin");
+await p.Get("TAR-05", "RN27", "El precio anterior no se pierde: queda en el historial, valiendo hasta ayer",
+    $"/api/espacios/{Quincho1}/tarifas/historial?condicion=NoAfiliado", 200,
+    j => j.GetArrayLength() == 2 && Num(j[0], "monto") == 180000 && EsNull(j[0], "fechaHasta")
+         && Num(j[1], "monto") == 150000 && Txt(j[1], "fechaHasta") == ayer);
+await p.Get("TAR-06", "RN21", "La reserva pagada del todo conserva su precio ($150.000)", $"/api/reservas/{reservaJuan}", 200,
     j => Num(j, "montoTotal") == 150000);
-await p.Get("TAR-06", "RN21", "La reserva con seña pero con saldo pasa al precio nuevo ($180.000)", $"/api/reservas/{reservaJuan2}", 200,
+await p.Get("TAR-07", "RN21", "La reserva con seña pero con saldo pasa al precio nuevo ($180.000)", $"/api/reservas/{reservaJuan2}", 200,
     j => Num(j, "montoTotal") == 180000 && Num(j, "totalPagado") == 75000 && Num(j, "saldo") == 105000);
-await p.Post("TAR-07", "RN07", "Una reserva nueva usa la tarifa nueva ($180.000)", "/api/reservas",
+await p.Post("TAR-08", "RN07", "Una reserva nueva usa la tarifa nueva ($180.000)", "/api/reservas",
     new { idCliente = Juan, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(3, 20), fechaHoraFin = F(3, 23) }, 201,
     j => Num(j, "montoTotal") == 180000);
-await p.Put("TAR-08", "RF08", "Tarifa de un espacio que no existe", "/api/espacios/9999/tarifas/Afiliado", new { monto = 1000 }, 404);
-await p.Put("TAR-09", "RF08", "Condición que no existe (Jubilado)", $"/api/espacios/{Quincho1}/tarifas/Jubilado", new { monto = 1000 }, 400);
-await p.Put("TAR-10", "RF08", "Monto en cero", $"/api/espacios/{Quincho1}/tarifas/Afiliado", new { monto = 0 }, 400);
-await p.Delete("TAR-11", "RF08", "Quitar la tarifa de no afiliados de la cancha de pádel", $"/api/espacios/{Padel}/tarifas/NoAfiliado", 204);
-await p.Post("TAR-12", "RN07", "Sin tarifa para su condición, el espacio no se puede reservar", "/api/reservas",
+await p.Put("TAR-09", "RN27", "Cambiar el precio de la cantina para afiliados", $"/api/espacios/{Cantina}/tarifas/Afiliado",
+    new { monto = 160000 }, 200, j => Num(j, "monto") == 160000 && Txt(j, "fechaDesde") == hoy);
+await p.Put("TAR-10", "RN27", "Un segundo cambio el mismo día corrige ese precio en vez de agregar otro",
+    $"/api/espacios/{Cantina}/tarifas/Afiliado", new { monto = 165000 }, 200, j => Num(j, "monto") == 165000);
+await p.Get("TAR-11", "RN27", "En el historial de la cantina hay dos precios, no tres",
+    $"/api/espacios/{Cantina}/tarifas/historial?condicion=Afiliado", 200,
+    j => j.GetArrayLength() == 2 && Num(j[0], "monto") == 165000 && Num(j[1], "monto") == 150000 && Txt(j[1], "fechaHasta") == ayer);
+await p.Put("TAR-12", "RF08", "Tarifa de un espacio que no existe", "/api/espacios/9999/tarifas/Afiliado", new { monto = 1000 }, 404);
+await p.Put("TAR-13", "RF08", "Condición que no existe (Jubilado)", $"/api/espacios/{Quincho1}/tarifas/Jubilado", new { monto = 1000 }, 400);
+await p.Put("TAR-14", "RF08", "Monto en cero", $"/api/espacios/{Quincho1}/tarifas/Afiliado", new { monto = 0 }, 400);
+await p.Delete("TAR-15", "RF08", "Quitar la tarifa de no afiliados de la cancha de pádel", $"/api/espacios/{Padel}/tarifas/NoAfiliado", 204);
+await p.Post("TAR-16", "RN07", "Sin tarifa para su condición, el espacio no se puede reservar", "/api/reservas",
     new { idCliente = Juan, idsEspacios = new[] { Padel }, fechaHoraInicio = F(3, 18), fechaHoraFin = F(3, 19) }, 422,
     j => Regla(j, "RN07"));
-await p.Delete("TAR-13", "RF08", "Quitar una tarifa que no está", $"/api/espacios/{Padel}/tarifas/NoAfiliado", 404);
-await p.Put("TAR-14", "RF08", "Definir una tarifa que no existía", $"/api/espacios/{Padel}/tarifas/NoAfiliado", new { monto = 25000 }, 200,
-    j => Num(j, "monto") == 25000);
-await p.Get("TAR-15", "RF07", "Tarifas de un espacio que no existe", "/api/espacios/9999/tarifas", 404);
+await p.Delete("TAR-17", "RF08", "Quitar una tarifa que no está", $"/api/espacios/{Padel}/tarifas/NoAfiliado", 404);
+await p.Get("TAR-18", "RN27", "La tarifa quitada queda en el historial, valiendo hasta ayer",
+    $"/api/espacios/{Padel}/tarifas/historial?condicion=NoAfiliado", 200,
+    j => j.GetArrayLength() == 1 && Num(j[0], "monto") == 25000 && Txt(j[0], "fechaHasta") == ayer);
+await p.Put("TAR-19", "RF08", "Volver a definir la tarifa quitada", $"/api/espacios/{Padel}/tarifas/NoAfiliado", new { monto = 25000 }, 200,
+    j => Num(j, "monto") == 25000 && Txt(j, "fechaDesde") == hoy);
+await p.Get("TAR-20", "RF07", "Tarifas de un espacio que no existe", "/api/espacios/9999/tarifas", 404);
 
 // ================================================================= MEDIOS DE PAGO
 p.Titulo("Medios de pago");
@@ -337,7 +412,8 @@ var turno = Id(await p.Post("TUR-01", "RN22", "Turno fijo de pádel: reserva el 
     "/api/turnos-fijos",
     new { idCliente = Juan, idEspacio = Padel, primerInicio = F(14, 21), primerFin = F(14, 22) }, 201,
     j => Txt(j, "diaSemana") == dias[(int)primerTurno.DayOfWeek] && Txt(j, "horaInicio") == "21:00"
-         && Num(j, "semanasReservadas") == semanasEsperadas && Txt(j, "proximoTurno") == F(14, 21) && EsNull(j, "fechaBaja")),
+         && Num(j, "semanasReservadas") == semanasEsperadas && Txt(j, "proximoTurno") == F(14, 21) && EsNull(j, "fechaBaja")
+         && Txt(j, "registradoPor") == "admin"),
     "idTurnoFijo");
 var semanasTurno = await p.Get("TUR-02", "RN22", "Cada semana es una reserva de cancha: confirmada, sin seña y a $25.000",
     $"/api/reservas?idTurnoFijo={turno}", 200,
@@ -435,6 +511,81 @@ var duplicados = respuestasAlta.Count(r => (int)r.StatusCode == 409);
 p.Anotar("SIM-06", "RNF03", $"{Pedidos} altas simultáneas de un cliente con el mismo DNI: se registra una sola",
     altas == 1 && duplicados == Pedidos - 1, $"{altas} registradas y {duplicados} rechazadas por duplicado");
 
+// ================================================================= EMPLEADOS, USUARIOS Y PERFILES
+p.Titulo("Empleados, usuarios y perfiles");
+await p.Get("USU-01", "RN25", "Listar los usuarios: los dos de los datos iniciales", "/api/usuarios", 200, j => j.GetArrayLength() == 2);
+await p.Get("USU-02", "RN19", "Listar los perfiles, con sus permisos y cuántos usuarios los tienen", "/api/perfiles", 200,
+    j => j.GetArrayLength() == 2 && Id(j[1], "idPerfil") == PerfilAdministrativo
+         && j[1].GetProperty("permisos").GetArrayLength() == 3 && Num(j[1], "usuarios") == 1);
+await p.Get("USU-03", "RN19", "Los permisos que se pueden repartir: siete", "/api/permisos", 200, j => j.GetArrayLength() == 7);
+var sofia = new
+{
+    dni = "36111222", nombre = "Sofía", apellido = "Herrera", telefono = "381-555-0103", cargo = "Recepcionista",
+    domicilio = new { calle = "Córdoba", numero = "1200", localidad = "San Miguel de Tucumán" },
+};
+var idSofia = Id(await p.Post("USU-04", "RN25", "Registrar una empleada con su domicilio: todavía no tiene usuario", "/api/empleados",
+    sofia, 201,
+    j => j.GetProperty("activo").GetBoolean() && EsNull(j, "nombreUsuario")
+         && Txt(j.GetProperty("domicilio"), "localidad") == "San Miguel de Tucumán"), "idEmpleado");
+await p.Post("USU-05", "RN25", "DNI de empleado repetido", "/api/empleados", sofia, 409, j => Regla(j, "DUPLICADO"));
+var usuarioSofia = new { idEmpleado = idSofia, idPerfil = PerfilAdministrativo, nombreUsuario = "sherrera", clave = "Recepcion.2026" };
+await p.Post("USU-06", "RN25", "Clave de menos de 8 caracteres", "/api/usuarios", usuarioSofia with { clave = "1234" }, 400);
+await p.Post("USU-07", "RN25", "Nombre de usuario que ya existe, aunque cambien las mayúsculas", "/api/usuarios",
+    usuarioSofia with { nombreUsuario = "Admin" }, 409, j => Regla(j, "DUPLICADO"));
+var idUsuarioSofia = Id(await p.Post("USU-08", "RN25", "Darle un usuario con el perfil Administrativo: la respuesta no incluye la clave",
+    "/api/usuarios", usuarioSofia, 201,
+    j => Txt(j, "perfil") == "Administrativo" && j.GetProperty("permisos").GetArrayLength() == 3
+         && !j.EnumerateObject().Any(campo => campo.Name.Contains("clave", StringComparison.OrdinalIgnoreCase))), "idUsuario");
+await p.Post("USU-09", "RN25", "Un empleado tiene un solo usuario", "/api/usuarios", usuarioSofia with { nombreUsuario = "sofia.h" }, 409,
+    j => Regla(j, "DUPLICADO"));
+var tokenSofia = Token(await p.Post("USU-10", "RN25", "La empleada inicia sesión con su usuario", "/api/auth/login",
+    new { nombreUsuario = "sherrera", clave = "Recepcion.2026" }, 200));
+p.Token = tokenSofia;
+var reservaSofia = Id(await p.Post("USU-11", "RN25", "Registra una reserva: queda anotado que la registró ella", "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(20, 20), fechaHoraFin = F(20, 23) }, 201,
+    j => Txt(j, "registradaPor") == "sherrera"), "idReserva");
+await p.Put("USU-12", "RN12", "Su perfil no tiene el permiso para cambiar precios", "/api/espacios/1/tarifas/NoAfiliado",
+    new { monto = 460000 }, 403, j => Regla(j, "PERMISO"));
+p.Token = tokenAdmin;
+await p.Put("USU-13", "RN19", "Se le agrega ese permiso al perfil Administrativo", $"/api/perfiles/{PerfilAdministrativo}/permisos",
+    new { permisos = new[] { "CLIENTES_GESTIONAR", "RESERVAS_GESTIONAR", "PAGOS_REGISTRAR", "TARIFAS_GESTIONAR" } }, 200,
+    j => j.GetProperty("permisos").GetArrayLength() == 4);
+p.Token = tokenSofia;
+await p.Put("USU-14", "RN19", "Con el mismo token, sin volver a iniciar sesión, ya puede cambiar el precio",
+    "/api/espacios/1/tarifas/NoAfiliado", new { monto = 460000 }, 200,
+    j => Num(j, "monto") == 460000 && Txt(j, "registradaPor") == "sherrera");
+p.Token = tokenAdmin;
+await p.Put("USU-15", "RN19", "Nadie le puede quitar a su propio perfil el permiso de gestionar usuarios",
+    $"/api/perfiles/{PerfilAdministrador}/permisos", new { permisos = new[] { "CLIENTES_GESTIONAR" } }, 422,
+    j => Regla(j, "PROPIO_PERFIL"));
+await p.Put("USU-16", "RN19", "Permiso que no existe", $"/api/perfiles/{PerfilAdministrativo}/permisos",
+    new { permisos = new[] { "VOLAR" } }, 422, j => Regla(j, "PERMISO"));
+await p.Delete("USU-17", "RN26", "Nadie se puede dar de baja a sí mismo", "/api/usuarios/1", 422, j => Regla(j, "PROPIO_USUARIO"));
+await p.Delete("USU-18", "RN26", "Dar de baja el usuario de la empleada", $"/api/usuarios/{idUsuarioSofia}", 204);
+p.Token = tokenSofia;
+await p.Get("USU-19", "RN26", "Su token deja de valer en ese momento, aunque no haya vencido", "/api/reservas", 401,
+    j => Regla(j, "SESION"));
+p.Token = tokenAdmin;
+await p.Post("USU-20", "RN26", "Tampoco puede volver a iniciar sesión", "/api/auth/login",
+    new { nombreUsuario = "sherrera", clave = "Recepcion.2026" }, 401, j => Regla(j, "CREDENCIALES"));
+await p.Get("USU-21", "RN26", "El usuario no se borra: la reserva que registró sigue diciendo quién fue", $"/api/reservas/{reservaSofia}",
+    200, j => Txt(j, "registradaPor") == "sherrera");
+await p.Put("USU-22", "RN26", "Volver a dar de alta el usuario", $"/api/usuarios/{idUsuarioSofia}",
+    new { idPerfil = PerfilAdministrativo, activo = true }, 200, j => j.GetProperty("activo").GetBoolean());
+await p.Delete("USU-23", "RN26", "Dar de baja a la empleada", $"/api/empleados/{idSofia}", 204);
+await p.Get("USU-24", "RN26", "Con la empleada, su usuario también quedó dado de baja", $"/api/usuarios/{idUsuarioSofia}", 200,
+    j => !j.GetProperty("activo").GetBoolean());
+await p.Put("USU-25", "RN26", "Con la empleada dada de baja, su usuario no se puede activar", $"/api/usuarios/{idUsuarioSofia}",
+    new { idPerfil = PerfilAdministrativo, activo = true }, 422, j => Regla(j, "RN26"));
+p.Token = tokenAdministrativo;
+await p.Put("USU-26", "RN25", "Cambiar la propia clave, con la clave actual equivocada", "/api/auth/clave",
+    new { claveActual = "no-es-esta", claveNueva = "Atep.2026.nueva" }, 422, j => Regla(j, "CLAVE_ACTUAL"));
+await p.Put("USU-27", "RN25", "Cambiar la propia clave", "/api/auth/clave",
+    new { claveActual = ClaveAdministrativo, claveNueva = "Atep.2026.nueva" }, 204);
+p.Token = tokenAdmin;
+await p.Post("USU-28", "RN25", "Con la clave nueva, el administrativo vuelve a entrar", "/api/auth/login",
+    new { nombreUsuario = "administrativo", clave = "Atep.2026.nueva" }, 200, j => Token(j) is { Length: > 0 });
+
 return p.Resumen();
 
 // ---------------------------------------------------------------- ayudas para leer el JSON
@@ -447,6 +598,8 @@ static int IdDe(JsonElement lista, int posicion, string campo) =>
 static decimal Num(JsonElement j, string campo) => j.GetProperty(campo).GetDecimal();
 static string? Txt(JsonElement j, string campo) => j.GetProperty(campo).GetString();
 static bool EsNull(JsonElement j, string campo) => j.GetProperty(campo).ValueKind == JsonValueKind.Null;
+static string? Token(JsonElement j) =>
+    j.ValueKind == JsonValueKind.Object && j.TryGetProperty("token", out var token) ? token.GetString() : null;
 
 /// <summary>Manda cada pedido, compara el resultado con lo esperado y lleva la cuenta.</summary>
 sealed class Probador
@@ -456,6 +609,9 @@ sealed class Probador
     private int _fallados;
 
     public Probador(HttpClient http) => _http = http;
+
+    /// <summary>El token que se manda en los casos que siguen (RN25). Con null, se mandan sin sesión.</summary>
+    public string? Token { get; set; }
 
     public void Titulo(string texto) => Console.WriteLine($"\n== {texto}");
 
@@ -482,6 +638,8 @@ sealed class Probador
         using var pedido = new HttpRequestMessage(metodo, ruta);
         if (cuerpo is not null)
             pedido.Content = JsonContent.Create(cuerpo);
+        if (Token is not null)
+            pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
 
         using var respuesta = await _http.SendAsync(pedido);
         var texto = await respuesta.Content.ReadAsStringAsync();

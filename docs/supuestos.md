@@ -10,8 +10,10 @@ la administración, en una computadora. El 23/11/2026 respondió las preguntas d
 salen las reglas RN06, RN07, RN09, RN20, RN21 y RN22, y la confirmación de S2 y S3. El 25/11/2026
 respondió las siguientes: cómo funcionan los turnos fijos (RN22), que la seña es un mínimo que el
 cliente decide superar (RN15), que las canchas se reservan por horas enteras (RN23) y que las
-actividades del gremio no se cobran (RN24). Lo confirmado y lo que quedó sin efecto está al final, en
-[Confirmados](#confirmados) y [Descartados](#descartados).
+actividades del gremio no se cobran (RN24). Ese mismo día la cátedra pidió que el empleado que usa el
+sistema esté registrado y entre con su usuario y su clave (RN25): vuelven los usuarios, los perfiles y
+los permisos (RN19 y RN12), y A3 queda sin efecto. Lo confirmado y lo que quedó sin efecto está al final,
+en [Confirmados](#confirmados) y [Descartados](#descartados).
 
 ## Cómo se usa
 
@@ -39,22 +41,26 @@ Son las reglas que en el relevamiento figuran como «Pendiente».
 | RN03 | Rechaza la reserva si los invitados superan la capacidad sumada de los espacios elegidos. | `ReservaService.ValidarCapacidad` | Se quita la validación, o se compara contra un solo espacio. | Bajo |
 | RN10 | Cancelar no borra la reserva: pasa a `Cancelada`, libera el horario y sus pagos quedan registrados. | `ReservaService.CancelarAsync` | Si hubiera que borrarlas, se borran también sus pagos y se pierde el historial. | Medio |
 | RN11 | No deja eliminar un cliente que tiene reservas. | `ClienteService.EliminarAsync` y la clave foránea `fk_reserva_cliente` | Se agrega una baja lógica del cliente, con una columna `activo`. | Alto |
+| RN26 | Un empleado o un usuario no se borra: se da de baja. Dado de baja, no puede iniciar sesión y su token deja de valer en ese momento. Dar de baja a un empleado da de baja también su usuario. | `UsuarioService.DarDeBajaAsync`, `EmpleadoService.DarDeBajaAsync` y `AccesoService.CargarAsync`; las claves foráneas a `usuario` | Para borrarlos habría que decidir qué pasa con lo que registraron: hoy las claves foráneas no lo permiten. | Medio |
+| RN27 | Cuando un precio cambia, el anterior no se pisa: queda en el historial con las fechas en que valió. Si se corrige el mismo día, se cambia el precio nuevo y no se agrega otro. | `TarifaService.GuardarAsync`; tabla `tarifa` (`fecha_desde`, `fecha_hasta` y `uq_tarifa_vigente`) | Si el historial no les sirve, se vuelve a una sola fila por espacio y condición, como en el DER v6. | Alto |
 
 ## Supuestos del modelo de datos
 
 Vienen del DER, con el mismo código. S1 quedó resuelto en la v2, S7 se descartó en la v5, S2 y S3 los
 confirmó el complejo y S5 se descartó el 23/11/2026: hay turnos fijos, y el DER v6 los suma con la tabla
-`turno_fijo`.
+`turno_fijo`. S8 aparece en la v7, con los usuarios.
 
 | Código | Qué hace hoy el sistema | Dónde está | Si el complejo dice otra cosa | Costo |
 | --- | --- | --- | --- | --- |
 | S4 | La afiliación es un dato del cliente. No se controla su vencimiento ni el grupo familiar. | Tabla `cliente`, columnas `es_afiliado` y `nro_afiliado` | Pasa a una tabla AFILIACION con su vigencia. | Alto |
-| S6 | Cada cliente tiene un solo domicilio, y no lo comparte con nadie. | Tabla `domicilio`; `ClienteService.CrearAsync` | Si hace falta más de uno por cliente, la clave foránea pasa a DOMICILIO. | Alto |
+| S6 | Cada cliente tiene un solo domicilio, y no lo comparte con nadie. Lo mismo cada empleado. | Tabla `domicilio`; `ClienteService.CrearAsync` y `EmpleadoService.CrearAsync` | Si hace falta más de uno por persona, la clave foránea pasa a DOMICILIO. | Alto |
+| S8 | Cada empleado tiene como mucho un usuario, y cada usuario un solo perfil. | Tabla `usuario`: `uq_usuario_empleado` e `id_perfil` | Si alguien necesita dos perfiles, la relación pasa a ser muchos a muchos, con una tabla USUARIO_PERFIL. | Alto |
 
 ## Supuestos del código
 
 Aparecieron al programar: son decisiones que el relevamiento no cubre. C2, C4 y C7 se resolvieron el
-23/11/2026, y C1, C5, C9 y C11, el 25/11/2026. C14 a C17 aparecieron al programar esas respuestas.
+23/11/2026, y C1, C5, C9 y C11, el 25/11/2026. C14 a C17 aparecieron al programar esas respuestas, y C18,
+al volver los usuarios.
 
 | Código | Qué hace hoy el sistema | Dónde está | Si el complejo dice otra cosa | Costo |
 | --- | --- | --- | --- | --- |
@@ -68,6 +74,7 @@ Aparecieron al programar: son decisiones que el relevamiento no cubre. C2, C4 y 
 | C15 | La seña mínima es la misma para todos los espacios: $50.000. | `appsettings.json`, `Reglas:SeniaMinima` | Si cambia según el espacio, pasa a ser una columna de ESPACIO. | Alto |
 | C16 | Un turno fijo tiene reservadas las próximas 52 semanas, y el sistema las va renovando solo. Si al renovar una semana la cancha ya está ocupada en ese horario, esa semana se saltea. Al darlo de baja se cancelan las semanas que vienen, salvo las que ya se pagaron. | `TurnoFijoService` (`ExtenderAsync` y `DarDeBajaAsync`); `Reglas:SemanasTurnoFijo` | Las semanas se cambian en `appsettings.json`. Si la baja tiene que cancelar también las pagadas, se quita esa condición en `DarDeBajaAsync`. | Bajo |
 | C17 | Si alguna de las semanas del turno fijo ya está ocupada cuando se pacta, el turno no se crea: la respuesta dice con qué reservas choca, para buscar otro horario. | `TurnoFijoService.CrearAsync` | Si se da igual y esas semanas no juegan, se crean las semanas libres y la respuesta avisa cuáles faltan. | Medio |
+| C18 | Hay dos perfiles. El Administrador puede todo. El Administrativo registra clientes, reservas, turnos fijos y pagos, pero no cambia precios (RN12), espacios, medios de pago ni usuarios. Consultar no pide permiso. | `database/02_datos_iniciales.sql` (tabla `perfil_permiso`); `Seguridad/Permisos.cs` | Se cambia sin tocar el código, con `PUT /api/perfiles/{id}/permisos`, o se crea otro perfil con `POST /api/perfiles`. | Bajo |
 
 ## Reglas candidatas que el sistema no aplica
 
@@ -86,7 +93,6 @@ confirma alguna, hay que programarla. RN09 pasó a ser una regla y RN13 se desca
 | --- | --- | --- | --- |
 | A1 | El sistema se demuestra con la API: Swagger y las pruebas automáticas. No hay pantallas. | El objetivo 1 y la etapa 2 del cronograma hablan de una interfaz. | Alto: hay que construir el frontend. |
 | A2 | La comunicación por WhatsApp queda para una versión futura. | Figura como entregable 5 y como etapa 8 del cronograma. | Alto |
-| A3 | No hay login: el sistema lo usa una sola persona de la administración, en una computadora. | El módulo Inicio dice «Acceder al sistema», sin hablar de usuario ni clave. | Medio: revertir el commit «Saca el login: el sistema lo usa una sola persona» devuelve la tabla `usuario`, sin perfiles; después falta programar el inicio de sesión. |
 
 A1 se apoya en la Guía de Trabajo N.º 1 de Programación IV: para esa materia el alcance se arma
 pensando en una API REST, que es donde se muestran las funciones (Actividad 5, «Alcance y límites»).
@@ -95,9 +101,9 @@ otra materia del integrador podría pedirlas. Esa pregunta es para la docente, n
 Desde el 20/11/2026 se sabe que, si hay pantallas, son para la administración en esa computadora:
 no hace falta un sitio web.
 
-A3 sale de la misma guía: según la Actividad 6, en esta etapa no hace falta implementar autenticación,
-y si el proyecto tiene un solo usuario real, se justifica sin inventar actores. Si otra materia del
-integrador pide login, es otra pregunta para la docente.
+A3 (sin login) se descartó el 25/11/2026: la cátedra pidió que el empleado que usa el sistema esté
+registrado con usuario y clave, aunque hoy sea una sola persona, porque esa persona puede cambiar y hay
+que saber quién registró cada cosa.
 
 Cuando estos puntos se cierren, hay que actualizar el README principal para que diga lo mismo.
 
@@ -111,6 +117,9 @@ marcada `[PRUEBA]`:
   canchas son por hora (RN07). La seña mínima, $50.000, también es real: sale de la entrevista.
 - Los medios de pago: Efectivo y Transferencia.
 - Los dos clientes y la reserva de ejemplo.
+- Los dos empleados y sus usuarios, `admin` (clave `Admin.2026`) y `administrativo` (clave `Atep.2026`).
+  En la base solo está el hash de cada clave. Qué permisos tiene cada perfil es C18.
+- La fecha desde la que valen las tarifas, el 16/10/2026: es la de la entrevista.
 
 ## Para preguntar cuando se pueda
 
@@ -126,6 +135,8 @@ cambiar después:
 4. Si alguien quiere un turno fijo y en una de las semanas que vienen la cancha ya está reservada, por
    ejemplo para un evento, ¿se le da el turno igual y esa semana no juega, o se busca otro horario? (C17)
 5. ¿Sigue en pie la atención por WhatsApp? También estaba pensada para los clientes. (A2)
+6. ¿Quiénes van a usar el sistema? ¿Todos pueden cargar precios, o solo el encargado? (C18 y RN12)
+7. ¿Les sirve que el sistema guarde los precios anteriores, con las fechas en que valieron? (RN27)
 
 ## Confirmados
 
@@ -133,7 +144,7 @@ Al confirmar un supuesto, se mueve acá.
 
 | Código | Fecha | Quién lo confirmó | Qué se cambió en el sistema |
 | --- | --- | --- | --- |
-| Sitio web | 20/11/2026 | Emiliano Lopez, desde el complejo | No hay sitio web: el sistema lo usa una sola persona de la administración, en una computadora. Se quitaron las tablas `usuario`, `perfil`, `permiso` y `empleado` (DER v5) y el login (A3). Lo que quedó sin efecto está en [Descartados](#descartados). |
+| Sitio web | 20/11/2026 | Emiliano Lopez, desde el complejo | No hay sitio web: el sistema lo usa una sola persona de la administración, en una computadora. Se quitaron las tablas `usuario`, `perfil`, `permiso` y `empleado` (DER v5) y el login (A3). Volvieron el 25/11/2026, a pedido de la cátedra (RN25). Lo que quedó sin efecto está en [Descartados](#descartados). |
 | S2 | 23/11/2026 | Emiliano Lopez, desde el complejo | Las canchas se alquilan por horas. Nada que cambiar: cada reserva ya tenía fecha y hora de inicio y de fin. |
 | S3 | 23/11/2026 | Emiliano Lopez, desde el complejo | El precio no cambia por día ni por horario: hay uno solo por espacio y condición. Nada que cambiar en la tabla `tarifa`. |
 | RN06 | 23/11/2026 | Emiliano Lopez, desde el complejo | Sin seña no se reserva la fecha. Antes una pendiente guardaba el lugar 72 horas; ahora solo ocupan las confirmadas, y el pago que completa la seña vuelve a controlar que el horario siga libre (casos RES-02, RES-03 y PAG-09 a PAG-13). El vencimiento quedó como limpieza, en C12. |
@@ -141,7 +152,7 @@ Al confirmar un supuesto, se mueve acá.
 | RN09 (era C7) | 23/11/2026 | Emiliano Lopez, desde el complejo | Si alguien cancela, la seña se la queda el complejo. No cambió el cálculo: los pagos ya quedaban registrados (caso CAN-07). Lo que pasa con lo pagado de más quedó en C13. |
 | RN17 | 23/11/2026 | Emiliano Lopez, desde el complejo | El ingreso para decorar ocupa el espacio; por eso se coordina para que no se pise con otra reserva. La superposición se controla desde `ingreso_decoracion` (caso RES-17). Lo de los viernes sigue en C1. |
 | RN20 (era C2) | 23/11/2026 | Emiliano Lopez, desde el complejo | Las canchas no llevan seña: una reserva solo de canchas nace `Confirmada` y su seña requerida es 0 (caso RES-04). |
-| RN21 (era C4) | 23/11/2026 | Emiliano Lopez, desde el complejo | Con la seña se congela la fecha, no el precio: el precio se congela cuando se paga todo («si no cancelaste», en el sentido de pagar el total). Al cambiar una tarifa se recalculan las reservas futuras que no están pagadas del todo, y al modificar una reserva, también (casos TAR-05, TAR-06 y RES-23). |
+| RN21 (era C4) | 23/11/2026 | Emiliano Lopez, desde el complejo | Con la seña se congela la fecha, no el precio: el precio se congela cuando se paga todo («si no cancelaste», en el sentido de pagar el total). Al cambiar una tarifa se recalculan las reservas futuras que no están pagadas del todo, y al modificar una reserva, también (casos TAR-06, TAR-07 y RES-23). |
 | RN22 (era S5) | 23/11/2026 | Emiliano Lopez, desde el complejo | Suele haber turnos fijos en las canchas. Todavía no se programó: falta saber cómo funcionan (preguntas 1 y 2). |
 | C5, en parte | 23/11/2026 | Emiliano Lopez, desde el complejo | Hay que pasar al sistema las reservas que ya tiene el complejo. C5 sigue en la tabla de supuestos hasta saber si también las que ya pasaron (pregunta 4). |
 | C1 | 25/11/2026 | Emiliano Lopez, desde el complejo | Los eventos se hacen cualquier día, normalmente viernes, sábados y domingos, y pueden entrar a decorar antes del evento: RN17 vale cualquier día. Nada que cambiar: ya se aceptaba. |
@@ -153,6 +164,9 @@ Al confirmar un supuesto, se mueve acá.
 | RN22 | 25/11/2026 | Emiliano Lopez, desde el complejo | Un turno fijo se pacta con una semana de anticipación, ocupa la cancha todas las semanas en el horario pactado y dura hasta que dejan de venir. Se paga cada vez que juegan y, si una semana no van, avisan y no pagan. Se programó: tabla `turno_fijo` (DER v6), `/api/turnos-fijos` y los casos TUR-01 a TUR-16. |
 | RN23 (era C11) | 25/11/2026 | Emiliano Lopez, desde el complejo | No se reserva una hora y media de cancha: siempre horas enteras. El sistema rechaza las reservas de cancha que no duran horas enteras (casos RES-26, RES-27 y TUR-06). |
 | RN24 | 25/11/2026 | Emiliano Lopez, desde el complejo | Las actividades del gremio no se cobran: se prestan de cortesía. Se suma `reserva.sin_cargo` (DER v6): monto 0, sin seña y confirmada (casos RES-28 y RES-29). |
+| RN25 | 25/11/2026 | La docente de Programación IV, al revisar el DER | El empleado que usa el sistema tiene que estar registrado y entrar con su usuario y su clave, aunque hoy sea una sola persona: puede cambiar, y hay que saber quién registró cada cosa. Vuelven las tablas `empleado` y `usuario`, y `reserva`, `pago`, `turno_fijo` y `tarifa` guardan quién las registró (DER v7). Inicio de sesión con token (RF20, casos SES-01 a SES-07). A3 queda sin efecto. |
+| RN19 | 25/11/2026 | La docente de Programación IV, al revisar el DER | Con los usuarios vuelven sus perfiles y permisos: tablas `perfil`, `permiso` y `perfil_permiso`, esta vez sin jerarquía (S7 sigue descartado). Cada acción que registra o cambia algo pide un permiso (RF21, casos SES-08 a SES-10 y USU-12 a USU-16). Qué permisos tiene cada perfil es C18. |
+| RN12 | 25/11/2026 | Vuelve con los permisos (RN19) | El jefe define los precios y la administración los carga (20/11/2026). Con los permisos, el sistema vuelve a controlar quién los cambia: hace falta `TARIFAS_GESTIONAR`, que en los datos iniciales tiene solo el perfil Administrador (C18; casos SES-09, USU-12 y USU-14). |
 
 ## Descartados
 
@@ -160,12 +174,11 @@ Quedaron sin efecto por lo que confirmó el complejo. Los códigos no se reutili
 
 | Código | Qué decía | Por qué se descartó | Fecha |
 | --- | --- | --- | --- |
-| RN12 | Solo el jefe del complejo modifica las tarifas, y el sistema lo iba a controlar con el permiso `TARIFAS_MODIFICAR`. | El jefe sigue definiendo los precios, pero los carga la administración, que es la única que usa el sistema. La regla vale en el complejo; el sistema no la controla. | 20/11/2026 |
 | RN18 | Una reserva cargada por el cliente desde el sitio web queda pendiente hasta que se registra la seña. | No hay sitio web. Que una reserva que lleva seña nace pendiente lo sigue diciendo RN05. | 20/11/2026 |
-| RN19 | Cada usuario tiene un perfil y solo hace lo que permiten sus permisos; un cliente ve solo sus reservas. | Lo usa una sola persona: no hay perfiles ni permisos, y los clientes no entran al sistema. | 20/11/2026 |
-| S7 | Los perfiles son escalonados: cada uno hereda los permisos de los de menor jerarquía. | Ya no hay perfiles. | 20/11/2026 |
+| S7 | Los perfiles son escalonados: cada uno hereda los permisos de los de menor jerarquía. | En la v5 se quitaron los perfiles. Volvieron en la v7 (RN19), pero sin jerarquía: cada perfil tiene los permisos que se le asignan. | 20/11/2026 |
 | RN13 | El gremio bloquea fechas para sus actividades propias. | El gremio habla con el encargado del complejo y ve si hay disponibilidad: sus actividades se anotan como cualquier reserva. | 23/11/2026 |
 | S5 | No hay turnos fijos semanales: las canchas se reservan igual que los demás espacios. | Suele haber turnos fijos: pasaron a ser la regla RN22. | 23/11/2026 |
 | C2 | La seña nunca supera el total: en una cancha de $20.000 la seña es $20.000. | Las canchas no llevan seña (RN20). El tope del total sigue en `CalcularSenia` por si algún otro espacio costara menos que la seña mínima. | 23/11/2026 |
 | C4 | El precio queda fijo cuando se registra la reserva. | El precio sigue la tarifa hasta que se paga todo (RN21). | 23/11/2026 |
 | C11 | Una fracción de hora de cancha se cobra en proporción: una hora y media cuesta 1,5 veces la tarifa. | No se reserva una hora y media: las canchas van siempre por horas enteras (RN23). | 25/11/2026 |
+| A3 | No hay login: el sistema lo usa una sola persona de la administración, en una computadora. | La cátedra pidió que quien usa el sistema entre con su usuario y su clave (RN25). | 25/11/2026 |
