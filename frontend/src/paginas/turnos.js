@@ -21,7 +21,7 @@ function nuevoTurno(canchas) {
         <select name="idEspacio" required>${opciones(canchas, (c) => c.idEspacio, (c) => c.nombre, '', 'Elegí la cancha')}</select></label>
       <p class="secundario" style="margin:0">El primer turno. Desde ahí se repite cada semana, el mismo día y a la misma hora.</p>
       ${camposHorario({ fecha: isoDia(new Date()), desde: '21:00', hasta: '22:00', paso: 3600 })}
-      <p class="nota">Si alguna de las semanas ya está ocupada, el turno no se crea y se avisa con qué reserva choca (C17).</p>
+      <p class="nota">Si alguna de las semanas ya está ocupada, el turno no se crea y se avisa con qué reserva choca (RN22).</p>
       <div data-error hidden></div>
       <div class="acciones">
         <button type="button" class="boton" data-cancelar>Volver</button>
