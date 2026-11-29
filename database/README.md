@@ -1,7 +1,7 @@
 # Base de datos
 
 Scripts de MySQL 8 (8.0.16 o superior) del Sistema de Reservas del Complejo ATEP. Implementan el
-**DER v7 del grupo** (25/11/2026): 15 tablas. El modelo relacional y los dos diagramas están en
+**DER v8 del grupo** (29/11/2026): 15 tablas. El modelo relacional y los dos diagramas están en
 [`docs/modelo-relacional.md`](../docs/modelo-relacional.md).
 
 | Archivo | Qué hace |
@@ -60,10 +60,11 @@ supuestos del DER:
 | `ck_dp_monto` | Un detalle de pago en cero o negativo. |
 | `ck_turno_fijo_horario`, `ck_turno_fijo_horas` (RN23) | Un turno fijo que termina antes de empezar o que no dura horas enteras. |
 | `uq_reserva_turno_semana` (RN22) | Dos reservas del mismo turno fijo en la misma semana. |
-| `ck_reserva_sin_cargo` (RN24) | Una reserva sin cargo con un monto. |
+| `ck_reserva_evento_oficial` (RN24) | Un evento oficial con cliente, con monto o sin el nombre de la actividad, y una reserva común sin cliente. |
+| `ck_espacio_senia` (RN15, RN20) | Una cancha con seña mínima, o un salón, quincho o cantina sin ella. |
 | FK sin `CASCADE` | Borrar un cliente con reservas (RN11), una reserva con pagos, un medio de pago ya usado, un perfil con usuarios o un usuario que registró algo (RN26). |
 
-Para comprobarlas hay un script, `tests/restricciones.sql`, que intenta guardar 29 datos inválidos y
+Para comprobarlas hay un script, `tests/restricciones.sql`, que intenta guardar 34 datos inválidos y
 muestra cuáles rechazó la base. Cómo correrlo está en [`tests/README.md`](../tests/README.md).
 
 La superposición de horarios (RN01) **no** se controla con una restricción: la controla la API dentro de

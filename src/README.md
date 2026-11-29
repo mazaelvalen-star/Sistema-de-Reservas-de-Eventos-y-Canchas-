@@ -1,7 +1,7 @@
 # Backend · Sistema de reservas del Complejo ATEP
 
-API REST en ASP.NET Core (.NET 10) con Entity Framework Core y MySQL 8. Implementa el **DER v7 del
-grupo** (25/11/2026) y las reglas de negocio del relevamiento.
+API REST en ASP.NET Core (.NET 10) con Entity Framework Core y MySQL 8. Implementa el **DER v8 del
+grupo** (29/11/2026) y las reglas de negocio del relevamiento.
 
 **Estado.** La base está completa (15 tablas) y la API cubre todos los requisitos de esta versión, RF01 a
 RF21 y RF23 a RF27:
@@ -12,15 +12,18 @@ RF21 y RF23 a RF27:
 
 Las pantallas están en [`frontend/`](../frontend/README.md): usan esta API con el token del login.
 
-- **Espacios:** CRUD completo, que es el ejemplo a copiar.
+- **Espacios:** CRUD completo, que es el ejemplo a copiar. Cada espacio tiene su seña mínima, salvo las
+  canchas (RN15, RN20).
 - **Clientes:** CRUD con su domicilio, búsqueda por DNI y por nombre (RN08, RN11).
 - **Tarifas y medios de pago:** lista de precios, una tarifa vigente por espacio y condición con su
   historial (RN27), y medios de pago con baja lógica.
 - **Reservas:** alta, calendario, modificación y cancelación (RN01, RN03, RN05, RN06, RN07, RN09, RN10,
-  RN17, RN20, RN21, RN23), y las actividades del gremio, sin cargo (RN24).
+  RN17, RN20, RN21, RN23), y las actividades del gremio, como evento oficial: sin cliente y sin cargo
+  (RN24). Lo pagado no se devuelve: la reserva se puede pasar a otra fecha (RN09).
 - **Turnos fijos de las canchas:** alta, consulta y baja. Cada semana es una reserva que se paga cuando
   juegan (RN22).
-- **Pagos:** la seña, desde un mínimo, y el saldo, con uno o varios medios por pago (RN05, RN15).
+- **Pagos:** la seña, desde la mínima de sus espacios, y el saldo, con uno o varios medios por pago
+  (RN05, RN15).
 
 **Quién la usa.** Hoy, una persona de la administración del complejo, en una computadora: no hay sitio
 web (lo confirmó el complejo el 20/11/2026). Igual, quien la usa entra con su usuario y su clave, porque
@@ -101,13 +104,13 @@ Las fechas van en hora local y sin `Z` al final, por ejemplo `"2027-04-10T20:00:
 | --- | --- | --- | --- |
 | 0 | Iniciar sesión como `admin` | 200 con el token. El archivo lo guarda en `{{token}}` y lo manda en todos los pedidos | RN25 |
 | 1-2 | Espacios y quinchos libres | Los 7 espacios, y los dos quinchos libres el 10/04/2027 | — |
-| 3 | Reserva de Juan en el Quincho 1 | 201, `Pendiente`, monto $150.000 y seña mínima $50.000. Todavía no guarda la fecha | RN05, RN06, RN07, RN15 |
+| 3 | Reserva de Juan en el Quincho 1 | 201, `Pendiente`, monto $150.000 y la seña mínima del quincho, $20.000. Todavía no guarda la fecha | RN05, RN06, RN07, RN15 |
 | 4 | Juan deja $75.000 de seña: $50.000 en efectivo y $25.000 por transferencia | Un pago con dos detalles; la reserva pasa a `Confirmada` y recién ahí ocupa el quincho | RN05, RN06, RN15 |
 | 5 | Otra reserva que se pisa | 409 con `"regla": "RN01"`, la reserva con la que choca y el Quincho 2 como alternativa | RN01 |
 | 6 | 300 invitados en un quincho | 422 | RN03 |
 | 7 | Pago mayor al saldo | 422 | — |
 | 8-9 | Detalle y calendario | La seña, el total pagado y el saldo; las reservas de abril | — |
-| 10 | Cancelar | `Cancelada`: la reserva sigue existiendo y la seña sigue figurando como pagada, porque el complejo se la queda | RN09, RN10 |
+| 10 | Cancelar | `Cancelada`: la reserva sigue existiendo y lo pagado sigue figurando, porque el complejo no lo devuelve | RN09, RN10 |
 | 11 | El pedido 5 otra vez | Ahora entra, porque el horario quedó libre | RN01 |
 | 12-14 | Espacios y pagos de ejemplo | Un espacio nuevo, el nombre repetido (409) y la seña pagada con dos medios | — |
 | 15-16 | Buscar clientes | «gomez», sin tilde, encuentra a Gómez | — |
@@ -119,7 +122,7 @@ Las fechas van en hora local y sin `Z` al final, por ejemplo `"2027-04-10T20:00:
 | 35-37 | Canchas | 201 `Confirmada` sin seña y $100.000 por dos horas; la que se pisa da 409; al alargarla a tres horas pasa a $150.000 | RN01, RN07, RN20 |
 | 38 | El salón la mañana del evento de ejemplo | No figura libre: desde las 11 entran a decorar | RN17 |
 | 39 | Cancha por una hora y media | 422: las canchas se reservan por horas enteras | RN23 |
-| 40 | Reunión del gremio en el salón | 201 `Confirmada`, con `"sinCargo": true`, monto 0 y sin seña | RN24 |
+| 40 | Reunión del gremio en el salón | 201 `Confirmada`, como evento oficial (`"eventoOficial": true`): sin cliente, monto 0 y sin seña | RN24 |
 | 41-42 | Turno fijo de pádel, los martes de 21 a 22 | 201 con las semanas reservadas; cada una es una reserva confirmada de $25.000 | RN22 |
 | 43-44 | Un martes no van; el siguiente pagan | La semana cancelada no se cobra; la siguiente queda pagada | RN22 |
 | 45-46 | Dejan de venir | La baja cancela las semanas que vienen, salvo la que ya pagaron | RN22 |
@@ -129,7 +132,7 @@ Las fechas van en hora local y sin `Z` al final, por ejemplo `"2027-04-10T20:00:
 | 56-57 | Baja de un usuario y cambio de clave | 204. El usuario dado de baja ya no puede entrar | RN26 |
 
 Juan no es afiliado (RN08), por eso paga la tarifa de no afiliado del quincho ($150.000). Para
-confirmarla deja una seña de al menos $50.000; cuánto, lo decide él (RN15). En las canchas paga por hora
+confirmarla deja una seña de al menos $20.000, la del quincho; cuánto, lo decide él (RN15). En las canchas paga por hora
 ($50.000 la de fútbol), siempre horas enteras, y no deja seña (RN20, RN23).
 
 ## Paso 5 · Correr las pruebas automáticas
@@ -140,8 +143,8 @@ Con la base recién creada y la API andando, en otra terminal y desde la raíz d
 dotnet run --project tests/PruebasApi
 ```
 
-Son 161 casos que recorren todo lo anterior y, además, mandan pedidos simultáneos. Tiene que terminar
-con `Resultado: 161 de 161 casos aprobados.` El detalle está en [`tests/README.md`](../tests/README.md).
+Son 169 casos que recorren todo lo anterior y, además, mandan pedidos simultáneos. Tiene que terminar
+con `Resultado: 169 de 169 casos aprobados.` El detalle está en [`tests/README.md`](../tests/README.md).
 
 > **Para qué sirven.** Cada vez que cambies algo, corrélas antes de subir: si un cambio rompe una regla
 > que ya andaba, el caso de esa regla falla y te dice cuál es.
@@ -237,8 +240,9 @@ Abrí `Services/ReservaService.cs` en el método `CrearAsync` y seguilo con esta
 6. **Calcular el monto y el estado.** Cada espacio se cobra con su tarifa para la condición del cliente
    (RN07): las canchas por hora y los demás espacios por evento, con un solo precio que no cambia por día
    ni por horario (S3). El cálculo está en `CalculoDeReserva`. Si hay algún espacio que no es cancha,
-   la reserva lleva seña y nace `Pendiente`; si son solo canchas, nace `Confirmada` (RN20). Una
-   actividad del gremio va con `sinCargo`: monto 0, sin seña y `Confirmada` (RN24).
+   la reserva lleva seña y nace `Pendiente`; si son solo canchas, nace `Confirmada` (RN20). La seña
+   mínima es la de sus espacios, y si son varios, la suma (`CalculoDeSenia`, RN15 y C19). Una
+   actividad del gremio va con `eventoOficial`, sin cliente: monto 0, sin seña y `Confirmada` (RN24).
    El total se guarda en `monto_total`, pero no queda fijo: si cambia la tarifa antes de que la reserva
    esté pagada del todo, `TarifaService` le pide a `ReservaService.ActualizarMontosAsync` que lo vuelva a
    calcular (RN21).
@@ -302,14 +306,15 @@ todo en el mismo *pull request*.
 | --- | --- |
 | **Pasar las reservas** | Cargar las reservas que vienen, que hoy están anotadas en el complejo (solo esas: C5). Van como cualquier reserva, y su seña como un pago con su número de ticket. |
 | **Datos reales** | Reemplazar lo marcado `[PRUEBA]` en `02_datos_iniciales.sql`: espacios, capacidades y tarifas del complejo. |
-| **Alcance** | Definir qué pasa con WhatsApp (A2 en `docs/supuestos.md`). |
+| **Señas reales** | Cargar la seña mínima de cada quincho y de la cantina, y confirmar si en una reserva de varios espacios se suman (C19). |
+| **WhatsApp** | La atención por WhatsApp sigue en pie; el grupo decidió dejar el asistente del entregable 5 para una versión futura (A2, confirmado el 29/11/2026). |
 | **Permisos reales** | Preguntarle al complejo quién va a usar el sistema y quién carga los precios (C18). Se cambia sin programar, con `PUT /api/perfiles/{id}/permisos`. |
 
 ## Decisiones técnicas
 
 - **.NET 10** (LTS) con **EF Core 9** a través de **Pomelo 9.0.0**, el proveedor de MySQL más usado.
   Pomelo todavía no tiene una versión para EF Core 10, y EF Core 9 funciona en .NET 10.
-- Las tablas y columnas son las del DER v7. Además del DER, la base agrega restricciones (`CHECK`,
+- Las tablas y columnas son las del DER v8. Además del DER, la base agrega restricciones (`CHECK`,
   `UNIQUE`) que no cambian el modelo: solo impiden datos inválidos. Están listadas en `database/README.md`.
 - RN06 no necesita una columna nueva: una reserva pendiente no ocupa la fecha, así que el estado
   alcanza. Para no acumular pendientes que nadie va a pagar, a las 72 horas desde `fecha_registro`

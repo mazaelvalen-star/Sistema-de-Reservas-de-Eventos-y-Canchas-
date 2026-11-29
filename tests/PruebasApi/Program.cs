@@ -451,7 +451,7 @@ await p.Post("TUR-05", "RN22", "Turno fijo en un espacio que no es cancha", "/ap
     new { idCliente = Juan, idEspacio = Quincho2, primerInicio = F(15, 21), primerFin = F(15, 22) }, 422, j => Regla(j, "RN22"));
 await p.Post("TUR-06", "RN23", "Turno fijo de una hora y media", "/api/turnos-fijos",
     new { idCliente = Juan, idEspacio = Padel, primerInicio = F(15, 21), primerFin = F(15, 22, 30) }, 422, j => Regla(j, "RN23"));
-await p.Post("TUR-07", "C17", "Una de las semanas ya está ocupada: el turno no se crea y dice con qué choca", "/api/turnos-fijos",
+await p.Post("TUR-07", "RN22", "Una de las semanas ya está ocupada: el turno no se crea y dice con qué choca", "/api/turnos-fijos",
     new { idCliente = Juan, idEspacio = Futbol, primerInicio = F(-7, 18), primerFin = F(-7, 19) }, 409,
     j => Regla(j, "RN01")
          && j.GetProperty("datos").GetProperty("conflictos").EnumerateArray().Any(c => Id(c, "idReserva") == reservaFutbol));

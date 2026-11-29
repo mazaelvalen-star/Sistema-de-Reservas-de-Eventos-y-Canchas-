@@ -12,8 +12,12 @@ respondió las siguientes: cómo funcionan los turnos fijos (RN22), que la seña
 cliente decide superar (RN15), que las canchas se reservan por horas enteras (RN23) y que las
 actividades del gremio no se cobran (RN24). Ese mismo día la cátedra pidió que el empleado que usa el
 sistema esté registrado y entre con su usuario y su clave (RN25): vuelven los usuarios, los perfiles y
-los permisos (RN19 y RN12), y A3 queda sin efecto. Lo confirmado y lo que quedó sin efecto está al final,
-en [Confirmados](#confirmados) y [Descartados](#descartados).
+los permisos (RN19 y RN12), y A3 queda sin efecto. El 29/11/2026 respondió las últimas preguntas: la
+seña mínima depende del espacio (RN15), lo pagado no se devuelve y lo único que se ofrece es pasar la
+reserva a otra fecha (RN09), las actividades del gremio se anotan como evento oficial (RN24), un turno
+fijo no se da si alguna semana ya está ocupada (RN22) y la atención por WhatsApp sigue en pie (A2). Lo
+confirmado y lo que quedó sin efecto está al final, en [Confirmados](#confirmados) y
+[Descartados](#descartados).
 
 ## Cómo se usa
 
@@ -59,8 +63,8 @@ confirmó el complejo y S5 se descartó el 23/11/2026: hay turnos fijos, y el DE
 ## Supuestos del código
 
 Aparecieron al programar: son decisiones que el relevamiento no cubre. C2, C4 y C7 se resolvieron el
-23/11/2026, y C1, C5, C9 y C11, el 25/11/2026. C14 a C17 aparecieron al programar esas respuestas, y C18,
-al volver los usuarios.
+23/11/2026; C1, C5, C9 y C11, el 25/11/2026, y C13, C14, C15 y C17, el 29/11/2026. C18 apareció al
+volver los usuarios, y C19, al programar las respuestas del 29/11/2026.
 
 | Código | Qué hace hoy el sistema | Dónde está | Si el complejo dice otra cosa | Costo |
 | --- | --- | --- | --- | --- |
@@ -69,12 +73,9 @@ al volver los usuarios.
 | C8 | El domicilio es obligatorio para registrar un cliente: calle, número y localidad. | `ClienteGuardarDto`; columna `cliente.id_domicilio` | Se vuelve opcional: la columna pasa a aceptar NULL. | Medio |
 | C10 | Cuando un monto se recalcula (RN21), nunca queda por debajo de lo que ya se pagó, y solo se recalculan las reservas que todavía no empezaron. | `ReservaService.ActualizarMontosAsync` y `ModificarAsync` | Se cambia la condición en esos dos métodos. | Bajo |
 | C12 | Una reserva pendiente que no recibe la seña en 72 horas pasa sola a `Vencida`. El complejo no reserva sin seña (RN06): la pendiente es solo el paso entre cargar la reserva y cargar su seña, que lo normal es hacer juntos. Si alguna queda sin seña, vence, para que no se acumulen. | `appsettings.json`, `Reglas:HorasVencimientoPendiente` | Se cambia el número de horas. Con 0, las pendientes no vencen. | Bajo |
-| C13 | Si se cancela una reserva que ya tenía pagado también el saldo, no se registra ninguna devolución: los pagos quedan como están. La seña se pierde, eso está confirmado (RN09). | `ReservaService.CancelarAsync` | Hay que registrar devoluciones, que hoy no existen en el modelo. | Alto |
-| C14 | Una actividad del gremio se anota a nombre de la persona del gremio que la organiza, cargada como cliente. | `ReservaService.CrearAsync` | Si va a nombre del gremio y no de una persona, hace falta un cliente sin DNI o una tabla aparte. | Medio |
-| C15 | La seña mínima es la misma para todos los espacios: $50.000. | `appsettings.json`, `Reglas:SeniaMinima` | Si cambia según el espacio, pasa a ser una columna de ESPACIO. | Alto |
-| C16 | Un turno fijo tiene reservadas las próximas 52 semanas, y el sistema las va renovando solo. Si al renovar una semana la cancha ya está ocupada en ese horario, esa semana se saltea. Al darlo de baja se cancelan las semanas que vienen, salvo las que ya se pagaron. | `TurnoFijoService` (`ExtenderAsync` y `DarDeBajaAsync`); `Reglas:SemanasTurnoFijo` | Las semanas se cambian en `appsettings.json`. Si la baja tiene que cancelar también las pagadas, se quita esa condición en `DarDeBajaAsync`. | Bajo |
-| C17 | Si alguna de las semanas del turno fijo ya está ocupada cuando se pacta, el turno no se crea: la respuesta dice con qué reservas choca, para buscar otro horario. | `TurnoFijoService.CrearAsync` | Si se da igual y esas semanas no juegan, se crean las semanas libres y la respuesta avisa cuáles faltan. | Medio |
+| C16 | Un turno fijo tiene reservadas las próximas 52 semanas, y el sistema las va renovando solo. Si al renovar una semana la cancha ya está ocupada en ese horario, esa semana se saltea (solo puede pasar si alguien reservó esa cancha a más de 52 semanas: al pactar el turno no puede haber semanas ocupadas, RN22). Al darlo de baja se cancelan las semanas que vienen, salvo las que ya se pagaron. | `TurnoFijoService` (`ExtenderAsync` y `DarDeBajaAsync`); `Reglas:SemanasTurnoFijo` | Las semanas se cambian en `appsettings.json`. Si la baja tiene que cancelar también las pagadas, se quita esa condición en `DarDeBajaAsync`. | Bajo |
 | C18 | Hay dos perfiles. El Administrador puede todo. El Administrativo registra clientes, reservas, turnos fijos y pagos, pero no cambia precios (RN12), espacios, medios de pago ni usuarios. Consultar no pide permiso. | `database/02_datos_iniciales.sql` (tabla `perfil_permiso`); `Seguridad/Permisos.cs` | Se cambia sin tocar el código, con `PUT /api/perfiles/{id}/permisos`, o se crea otro perfil con `POST /api/perfiles`. | Bajo |
+| C19 | La seña mínima de cada espacio es un monto que carga la administración, según su valor. Si una reserva junta varios espacios con seña (por ejemplo, el salón y un quincho), la mínima es la suma de las de cada uno, porque «la seña se calcula con todo» (C9). Los $50.000 de la entrevista son los del salón. | `CalculoDeSenia.Minima`; columna `espacio.senia_minima` | Si es un porcentaje del precio, se calcula en `CalculoDeSenia.Minima` y la columna sobra. Si cambia según la condición del cliente o con cada precio, pasa a la tabla `tarifa`. Si en una reserva de varios espacios vale la más alta y no la suma, se cambia el `Sum` por un `Max`. | Medio |
 
 ## Reglas candidatas que el sistema no aplica
 
@@ -89,9 +90,9 @@ confirma alguna, hay que programarla. RN09 pasó a ser una regla y RN13 se desca
 
 ## Alcance asumido
 
-| Código | Qué se asume | Qué dice el README del proyecto | Costo si cambia |
-| --- | --- | --- | --- |
-| A2 | La comunicación por WhatsApp queda para una versión futura. | Figura como entregable 5 y como etapa 8 del cronograma. | Alto |
+No queda ningún supuesto de alcance abierto. A2 (WhatsApp) se resolvió el 29/11/2026: la atención por
+WhatsApp sigue en pie y el grupo decidió dejar su funcionalidad para una versión futura (está en
+[Confirmados](#confirmados)).
 
 A1 (sin pantallas) se descartó el 29/11/2026: para presentar el sistema funcionando se hicieron las
 pantallas, en `frontend/`. Son para la administración en su computadora, no un sitio web (lo
@@ -110,7 +111,9 @@ marcada `[PRUEBA]`:
 
 - Los nombres, las capacidades y las descripciones de los espacios.
 - Trece de las catorce tarifas. La única real es la del salón para afiliados, $350.000. Las de las
-  canchas son por hora (RN07). La seña mínima, $50.000, también es real: sale de la entrevista.
+  canchas son por hora (RN07).
+- Las señas mínimas de los quinchos ($20.000) y de la cantina ($25.000). La del salón, $50.000, sale
+  de la entrevista (C19). Las canchas no llevan seña (RN20).
 - Los medios de pago: Efectivo y Transferencia.
 - Los dos clientes y la reserva de ejemplo.
 - Los dos empleados y sus usuarios, `admin` (clave `Admin.2026`) y `administrativo` (clave `Atep.2026`).
@@ -119,20 +122,16 @@ marcada `[PRUEBA]`:
 
 ## Para preguntar cuando se pueda
 
-Las preguntas del 23/11/2026 y del 25/11/2026 ya tienen respuesta (están en
-[Confirmados](#confirmados)). Estas salen de las últimas respuestas. Van primero las más caras de
-cambiar después:
+Las preguntas del 23/11/2026, del 25/11/2026 y del 29/11/2026 ya tienen respuesta (están en
+[Confirmados](#confirmados)). Van primero las más caras de cambiar después:
 
-1. ¿La seña mínima de $50.000 es la misma para todos los espacios (salón, quinchos y cantina), o
-   cambia según el espacio? (C15)
-2. Si alguien ya pagó todo, la seña y el saldo, y cancela, ¿se le devuelve el saldo? (C13)
-3. Las actividades del gremio, ¿a nombre de quién se anotan: de la persona que la organiza o del
-   gremio? (C14)
-4. Si alguien quiere un turno fijo y en una de las semanas que vienen la cancha ya está reservada, por
-   ejemplo para un evento, ¿se le da el turno igual y esa semana no juega, o se busca otro horario? (C17)
-5. ¿Sigue en pie la atención por WhatsApp? También estaba pensada para los clientes. (A2)
-6. ¿Quiénes van a usar el sistema? ¿Todos pueden cargar precios, o solo el encargado? (C18 y RN12)
-7. ¿Les sirve que el sistema guarde los precios anteriores, con las fechas en que valieron? (RN27)
+1. ¿Cuál es la seña mínima de cada quincho y de la cantina? ¿Los $50.000 de la entrevista eran los del
+   salón? (C19)
+2. Si una reserva junta el salón y un quincho, ¿la seña mínima es la suma de las dos? (C19)
+3. Para pasar una reserva a otra fecha, ¿hay algún límite: cuántas veces, o con cuánta anticipación?
+   (RN09)
+4. ¿Quiénes van a usar el sistema? ¿Todos pueden cargar precios, o solo el encargado? (C18 y RN12)
+5. ¿Les sirve que el sistema guarde los precios anteriores, con las fechas en que valieron? (RN27)
 
 ## Confirmados
 
@@ -163,6 +162,11 @@ Al confirmar un supuesto, se mueve acá.
 | RN25 | 25/11/2026 | La docente de Programación IV, al revisar el DER | El empleado que usa el sistema tiene que estar registrado y entrar con su usuario y su clave, aunque hoy sea una sola persona: puede cambiar, y hay que saber quién registró cada cosa. Vuelven las tablas `empleado` y `usuario`, y `reserva`, `pago`, `turno_fijo` y `tarifa` guardan quién las registró (DER v7). Inicio de sesión con token (RF20, casos SES-01 a SES-07). A3 queda sin efecto. |
 | RN19 | 25/11/2026 | La docente de Programación IV, al revisar el DER | Con los usuarios vuelven sus perfiles y permisos: tablas `perfil`, `permiso` y `perfil_permiso`, esta vez sin jerarquía (S7 sigue descartado). Cada acción que registra o cambia algo pide un permiso (RF21, casos SES-08 a SES-10 y USU-12 a USU-16). Qué permisos tiene cada perfil es C18. |
 | RN12 | 25/11/2026 | Vuelve con los permisos (RN19) | El jefe define los precios y la administración los carga (20/11/2026). Con los permisos, el sistema vuelve a controlar quién los cambia: hace falta `TARIFAS_GESTIONAR`, que en los datos iniciales tiene solo el perfil Administrador (C18; casos SES-09, USU-12 y USU-14). |
+| RN15 (era C15) | 29/11/2026 | Emiliano Lopez, desde el complejo | La seña mínima no es la misma para todos: depende del valor del espacio. Se suma `espacio.senia_minima` (DER v8), que se carga en la pantalla Espacios; las canchas no tienen, porque no llevan seña (RN20). Reemplaza a `Reglas:SeniaMinima` (casos RES-01, RES-14, RES-33, PAG-09 a PAG-11 y ESP-11 a ESP-14). Cómo se suman las de varios espacios es C19. |
+| RN09 (era C13) | 29/11/2026 | Emiliano Lopez, desde el complejo | Una vez pagado, no se devuelve: ni la seña ni el saldo. Lo único que queda es pasar la reserva a otra fecha. En la API no cambió nada: los pagos ya quedaban como estaban (caso CAN-07) y la modificación ya permitía cambiar la fecha sin tocarlos. En las pantallas, cancelar una reserva con pagos ofrece primero «Pasar a otra fecha» (MAN-03). |
+| RN24 (era C14) | 29/11/2026 | Emiliano Lopez, desde el complejo | Las actividades del gremio se anotan como evento oficial, no a nombre de una persona. `reserva.sin_cargo` pasa a `evento_oficial` e `id_cliente` admite NULL (DER v8): un evento oficial no tiene cliente, no se cobra, no lleva seña y lleva el nombre de la actividad en `tipo_evento` (casos RES-28 a RES-31). |
+| RN22 (era C17) | 29/11/2026 | Emiliano Lopez, desde el complejo | Para dar un turno fijo no tiene que haber ninguna semana ya reservada. Nada que cambiar: el turno no se crea y la respuesta dice con qué reservas choca, para buscar otro horario (caso TUR-07). |
+| A2 | 29/11/2026 | Emiliano Lopez, desde el complejo, y el grupo | La atención por WhatsApp sigue en pie. El grupo decidió dejar para una versión futura la funcionalidad del entregable 5 (el asistente que responde consultas y deriva a una persona): por ahora la atención la hace una persona, por fuera del sistema. |
 
 ## Descartados
 

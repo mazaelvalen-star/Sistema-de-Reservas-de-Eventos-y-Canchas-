@@ -67,8 +67,9 @@ public class TurnoFijoService
 
     /// <summary>
     /// Crea el turno y las reservas de sus semanas, hasta el horizonte (SUPUESTO C16).
-    /// SUPUESTO C17: si en alguna de esas semanas la cancha ya está ocupada en ese horario, el turno
-    /// no se crea, y la respuesta dice con qué reservas choca.
+    /// RN22 (confirmado el 29/11/2026, era C17): para dar un turno fijo no tiene que haber ninguna
+    /// semana ya reservada. Si en alguna la cancha está ocupada en ese horario, el turno no se crea,
+    /// y la respuesta dice con qué reservas choca para buscar otro horario.
     /// </summary>
     public async Task<TurnoFijoDto> CrearAsync(TurnoFijoCrearDto dto)
     {

@@ -2,8 +2,8 @@
 
 | Prueba | Qué verifica | Dónde está |
 | --- | --- | --- |
-| Automáticas de la API | 161 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
-| Restricciones de la base (MAN-02) | 29 intentos de guardar o borrar datos que la base no debe permitir. | `restricciones.sql` |
+| Automáticas de la API | 169 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
+| Restricciones de la base (MAN-02) | 34 intentos de guardar o borrar datos que la base no debe permitir. | `restricciones.sql` |
 | Vencimiento de reservas (MAN-01) | Que una reserva pendiente que no recibe la seña en 72 horas pasa a `Vencida` y ya no acepta pagos (C12). | Se hace a mano, más abajo. |
 | Recorrido de las pantallas (MAN-03) | Que cada pantalla funcione con la API de verdad: reservar, cobrar, cancelar, cambiar un precio y los permisos de cada perfil. | Se hace a mano, más abajo. |
 
@@ -31,7 +31,7 @@ pagos y usuarios cargados.
 
 Cada caso ocupa un renglón, con `OK` o `FALLA`. Cuando un caso falla, debajo aparece el pedido, el
 código que devolvió la API y la respuesta. La última línea es el resumen, que tiene que decir
-`Resultado: 161 de 161 casos aprobados.`
+`Resultado: 169 de 169 casos aprobados.`
 
 Desde el Sprint 3 todo pide haber iniciado sesión (RN25). El programa arranca iniciando sesión como
 `admin` (clave `Admin.2026`) y manda su token en cada pedido; algunos casos usan el token de otro
@@ -89,13 +89,17 @@ usuarios (C18).
 | ESP-01 | RF01 | Listar los espacios | 200 |
 | ESP-02 | RF01 | Filtrar por tipo: hay 3 canchas | 200 |
 | ESP-03 | RF02 | Los dos quinchos están libres ese día de 20 a 23 | 200 |
-| ESP-04 | RF01 | Crear un espacio | 201 |
+| ESP-04 | RF01 | Crear un espacio, con su seña mínima | 201 |
 | ESP-05 | RF01 | Nombre repetido, aunque cambien tildes y mayúsculas | 409 |
 | ESP-06 | RF01 | Espacio sin tipo | 400 |
-| ESP-07 | RF01 | Modificar la capacidad | 200 |
+| ESP-07 | RF01 | Modificar la capacidad y la seña mínima | 200 |
 | ESP-08 | RF01 | Dar de baja un espacio | 204 |
 | ESP-09 | RF01 | La baja es lógica: el espacio sigue, deshabilitado | 200 |
 | ESP-10 | RF01 | Espacio que no existe | 404 |
+| ESP-11 | RN15 | Cada espacio tiene su seña mínima: la del salón es $50.000 | 200 |
+| ESP-12 | RN20 | Las canchas no tienen seña mínima | 200 |
+| ESP-13 | RN15 | Un quincho sin seña mínima | 400 |
+| ESP-14 | RN20 | Una cancha con seña mínima | 422 |
 
 ### Clientes
 
@@ -135,7 +139,7 @@ canchas no llevan seña y nacen confirmadas (RN20). Por eso los choques (RN01) s
 | RES-11 | RF09 | El mismo espacio dos veces en la reserva | 400 |
 | RES-12 | RF09 | Cliente que no existe | 404 |
 | RES-13 | RF09 | Espacio que no existe | 404 |
-| RES-14 | RN07 | Cantina y cancha de básquet (21 a 04): la cantina por evento, la cancha por hora, y una sola seña para todo | 201 |
+| RES-14 | RN07 | Cantina y cancha de básquet (21 a 04): la cantina por evento, la cancha por hora, y la seña es la de la cantina | 201 |
 | RES-15 | RN17 | Ingreso para decorar posterior al inicio del evento | 400 |
 | RES-16 | RF01 | Reservar un espacio dado de baja | 422 |
 | RES-17 | RN17 | El ingreso para decorar ocupa el espacio: el salón no está libre la mañana del evento de los datos iniciales | 200 |
@@ -149,8 +153,12 @@ canchas no llevan seña y nacen confirmadas (RN20). Por eso los choques (RN01) s
 | RES-25 | RF12 | Reserva que no existe | 404 |
 | RES-26 | RN23 | Cancha por una hora y media: las canchas se reservan por horas enteras | 422 |
 | RES-27 | RN23 | Modificar la cancha a una hora y media | 422 |
-| RES-28 | RN24 | Actividad del gremio: sin cargo, sin seña y confirmada | 201 |
-| RES-29 | RN24 | La actividad del gremio ocupa el quincho como cualquier reserva | 409 |
+| RES-28 | RN24 | Actividad del gremio: evento oficial, sin cliente, sin cargo, sin seña y confirmada | 201 |
+| RES-29 | RN24 | El evento oficial ocupa el quincho como cualquier reserva | 409 |
+| RES-30 | RN24 | Un evento oficial no va a nombre de un cliente | 422 |
+| RES-31 | RN24 | Un evento oficial sin el nombre de la actividad | 400 |
+| RES-32 | RF09 | Reserva sin cliente que no es un evento oficial | 400 |
+| RES-33 | C19 | Salón y Quincho 1 en la misma reserva: la seña mínima es la suma de las dos ($70.000) | 201 |
 
 ### Pagos
 
@@ -169,7 +177,7 @@ fecha la primera que deja la seña, y la seña de la otra se rechaza sin registr
 | PAG-08 | RF16 | Pagar cuando ya no queda saldo | 422 |
 | PAG-09 | RN06 | Sin seña entran dos reservas del Quincho 1 que se pisan: la de María, de 20 a 23... | 201 |
 | PAG-10 | RN06 | ...y la de Juan, de 21 a 24 | 201 |
-| PAG-11 | RN15 | María elige dejar $60.000 de seña (el mínimo es $50.000): su reserva queda confirmada | 201 |
+| PAG-11 | RN15 | María elige dejar $60.000 de seña (la mínima del quincho es $20.000): su reserva queda confirmada | 201 |
 | PAG-12 | RN06 | La seña de Juan llega tarde: el horario ya está confirmado para María | 409 |
 | PAG-13 | RN06 | El pago rechazado no quedó registrado: la reserva de Juan sigue pendiente y sin pagos | 200 |
 
@@ -243,7 +251,7 @@ cambiarlo también en `Program.cs`, donde TUR-01 y TUR-02 calculan cuántas sema
 | TUR-04 | RN01 | Otra reserva en una semana del turno: rechazada | 409 |
 | TUR-05 | RN22 | Turno fijo en un espacio que no es cancha | 422 |
 | TUR-06 | RN23 | Turno fijo de una hora y media | 422 |
-| TUR-07 | C17 | Una de las semanas ya está ocupada: el turno no se crea y dice con qué choca | 409 |
+| TUR-07 | RN22 | Una de las semanas ya está ocupada: el turno no se crea y dice con qué choca | 409 |
 | TUR-08 | RN22 | Una semana no van: se cancela esa reserva y no pagan nada | 200 |
 | TUR-09 | RN22 | Se paga cada vez que juegan | 201 |
 | TUR-10 | RN22 | Dejan de venir: la baja cancela las semanas que vienen, salvo la que ya pagaron | 200 |
@@ -340,14 +348,16 @@ Con la base recién creada, corré el script desde Workbench o desde la consola:
 mysql -u root -p --table -e "source tests/restricciones.sql"
 ```
 
-Muestra una tabla con los 29 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
-`29 de 29 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
+Muestra una tabla con los 34 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
+`34 de 34 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
 verse mal; en Workbench se ven bien.
 
-Los códigos van de R01 a R33 con saltos: R06, R07, R08 y R19 probaban los perfiles, permisos y usuarios
+Los códigos van de R01 a R38 con saltos: R06, R07, R08 y R19 probaban los perfiles, permisos y usuarios
 del DER v4, que se quitaron con el DER v5. Los códigos no se reutilizan, así que cuando esas tablas
 volvieron con el DER v7 sus pruebas tomaron códigos nuevos: R25 a R33, junto con las del historial de
-tarifas. R21 a R24 prueban lo que sumó el DER v6: los turnos fijos y las reservas sin cargo.
+tarifas. R21 a R24 prueban lo que sumó el DER v6: los turnos fijos y las reservas sin cargo (desde la v8,
+R24 prueba un evento oficial con monto). R34 a R38 prueban lo que sumó el DER v8: la seña mínima de
+cada espacio y los eventos oficiales del gremio.
 
 El script no deja nada guardado, pero después hay que recrear la base: los intentos fallidos hacen
 avanzar los id automáticos.
@@ -360,12 +370,15 @@ Con la base recién creada, la API corriendo y las pantallas levantadas (`fronte
 | --- | --- | --- |
 | 1 | Entrar con `admin` y una clave equivocada. | «Usuario o clave incorrectos.» |
 | 2 | Entrar con `admin` / `Admin.2026`. | El inicio, con las reservas de hoy y de la semana. |
-| 3 | Nueva reserva: Juan Pérez, el Quincho 1, mañana de 21:00 a 02:00. | El precio estimado es $150.000 con una seña de $50.000. Se registra «Pendiente de seña». |
+| 3 | Nueva reserva: Juan Pérez, el Quincho 1, mañana de 21:00 a 02:00. | El precio estimado es $150.000 con una seña de al menos $20.000, la del quincho. Se registra «Pendiente de seña». |
 | 4 | En el detalle, registrar un pago de $30.000 en efectivo y otro medio, transferencia, por $20.000. | Un solo pago con dos medios. La reserva queda «Confirmada». |
 | 5 | Otra nueva reserva para Juan Pérez, del Quincho 1, en el mismo horario. | La API la rechaza (RN01) y ofrece el Quincho 2. Al usarlo, se registra. |
 | 6 | Agenda: el día de mañana. | Las dos reservas en sus filas; la del paso 5, con borde punteado. |
 | 7 | Tarifas: cambiar la del Quincho 2 para no afiliados y abrir el historial. | El precio nuevo desde hoy y el anterior hasta ayer. La reserva del paso 5, que no tiene pagos, pasa al precio nuevo. |
 | 8 | Cancelar la reserva del paso 5. | Queda «Cancelada» y el horario vuelve a estar libre en Disponibilidad. |
+| 8 bis | Cancelar la reserva del paso 3, que ya tiene pagos. | Avisa que lo pagado no se devuelve y ofrece «Pasar a otra fecha». Al pasarla a la semana que viene, sigue «Confirmada» y con sus pagos (RN09). |
+| 8 ter | Nueva reserva: marcar «Evento oficial del gremio», el salón, y de nombre «Asamblea de delegados». | No pide cliente y el total es $0. Se registra «Confirmada» y la agenda la muestra como evento oficial (RN24). |
+| 8 quater | Espacios: modificar el Quincho 1. | Pide la seña mínima; si se cambia el tipo a Cancha, el campo desaparece (RN15, RN20). |
 | 9 | Salir y entrar con `administrativo` / `Atep.2026`. | El menú no tiene Usuarios, y en Tarifas no aparece Cambiar. |
 | 10 | Con la ventana angosta, como en un celular. | El menú se abre con el botón «Menú» y las tablas se pueden deslizar. |
 
@@ -375,4 +388,5 @@ Anotá cada corrida completa, sobre todo antes de una entrega.
 
 | Fecha | Quién | Automáticas | MAN-01 | MAN-02 | MAN-03 | Observaciones |
 | --- | --- | --- | --- | --- | --- | --- |
-|  |  | de 161 |  | de 29 |  |  |
+| 29/11/2026 | Claude, con Matías | 169 de 169 | — | 34 de 34 | OK | Primera corrida con los paquetes de NuGet de verdad (antes se compilaba contra declaraciones de prueba). MAN-03, pasos 1 a 10 y 8 bis a 8 quater, con un navegador automático contra la API real. |
+|  |  | de 169 |  | de 34 |  |  |
