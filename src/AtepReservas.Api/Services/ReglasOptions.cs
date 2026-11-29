@@ -7,13 +7,6 @@ namespace AtepReservas.Api.Services;
 public class ReglasOptions
 {
     /// <summary>
-    /// RN15: seña mínima para reservar. Cuánto deja cada cliente lo decide él, siempre que sea al
-    /// menos esto.
-    /// SUPUESTO C15: es la misma para todos los espacios.
-    /// </summary>
-    public decimal SeniaMinima { get; set; } = 50000;
-
-    /// <summary>
     /// SUPUESTO C12: horas que una reserva pendiente puede esperar la seña antes de pasar a
     /// Vencida, contadas desde fecha_registro. El complejo no reserva sin seña (RN06): la pendiente
     /// es solo el paso entre cargar la reserva y cargar su seña, y no guarda la fecha. Si alguna
@@ -27,13 +20,6 @@ public class ReglasOptions
     /// SUPUESTO C16: 52 semanas, un año.
     /// </summary>
     public int SemanasTurnoFijo { get; set; } = 52;
-
-    /// <summary>
-    /// RN15: lo mínimo que hay que pagar para confirmar una reserva que lleva seña. Nunca más que el
-    /// total: si una reserva costara menos que la seña mínima, alcanzaría con pagarla entera.
-    /// Ej.: salón a $350.000 → hay que dejar al menos $50.000. Las canchas no llevan seña (RN20).
-    /// </summary>
-    public decimal CalcularSenia(decimal montoTotal) => Math.Min(montoTotal, SeniaMinima);
 
     /// <summary>
     /// C12: las pendientes registradas antes de este momento ya vencieron.

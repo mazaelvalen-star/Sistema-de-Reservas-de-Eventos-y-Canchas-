@@ -66,15 +66,23 @@ public class ReservaService
 
         return reservas.Select(r => new ReservaResumenDto(
                 r.IdReserva,
-                $"{r.Cliente.Apellido}, {r.Cliente.Nombre}",
+                Titular(r),
                 r.FechaHoraInicio,
                 r.FechaHoraFin,
                 r.Estado,
                 r.MontoTotal,
                 r.Espacios.Select(re => re.Espacio.Nombre).ToList(),
-                r.IdTurnoFijo))
+                r.IdTurnoFijo,
+                r.EventoOficial))
             .ToList();
     }
+
+    /// <summary>
+    /// A nombre de quién figura la reserva. RN24: un evento oficial del gremio no tiene cliente,
+    /// así que se muestra con el nombre de la actividad.
+    /// </summary>
+    private static string Titular(Reserva r) =>
+        r.Cliente is null ? $"Evento oficial: {r.TipoEvento}" : $"{r.Cliente.Apellido}, {r.Cliente.Nombre}";
 
     public async Task<ReservaDetalleDto> ObtenerAsync(int id)
     {
@@ -108,10 +116,30 @@ public class ReservaService
         ValidarHorario(inicio, fin, dto.IngresoDecoracion, ahora);
         var idsEspacios = ValidarListaDeEspacios(dto.IdsEspacios);
 
-        var cliente = await _db.Clientes.FindAsync(dto.IdCliente)
-            ?? throw new NoEncontradoException($"No existe el cliente {dto.IdCliente}.");
-        // RN08: el cliente paga la tarifa de afiliado solo si se registró como afiliado.
-        var condicion = cliente.EsAfiliado ? CondicionTarifaria.Afiliado : CondicionTarifaria.NoAfiliado;
+        // RN24 (29/11/2026): una actividad del gremio se anota como evento oficial, no a nombre de
+        // una persona. No tiene cliente y lleva el nombre de la actividad en TipoEvento.
+        Cliente? cliente = null;
+        var condicion = CondicionTarifaria.NoAfiliado;
+        if (dto.EventoOficial)
+        {
+            if (dto.IdCliente is not null)
+                throw new ReglaNegocioException("RN24",
+                    "Un evento oficial del gremio no va a nombre de un cliente: sacá el cliente o desmarcá «evento oficial».",
+                    StatusCodes.Status422UnprocessableEntity);
+            if (string.IsNullOrWhiteSpace(dto.TipoEvento))
+                throw new ReglaNegocioException("RN24",
+                    "Escribí el nombre de la actividad del gremio, por ejemplo «Asamblea de delegados».",
+                    StatusCodes.Status400BadRequest);
+        }
+        else
+        {
+            if (dto.IdCliente is null)
+                throw new ReglaNegocioException("CLIENTE", "Indicá el cliente.", StatusCodes.Status400BadRequest);
+            cliente = await _db.Clientes.FindAsync(dto.IdCliente.Value)
+                ?? throw new NoEncontradoException($"No existe el cliente {dto.IdCliente}.");
+            // RN08: el cliente paga la tarifa de afiliado solo si se registró como afiliado.
+            condicion = cliente.EsAfiliado ? CondicionTarifaria.Afiliado : CondicionTarifaria.NoAfiliado;
+        }
 
         await MarcarVencidasAsync();
         await _turnos.ExtenderAsync();   // los turnos fijos tienen que tener creadas sus semanas (RN22)
@@ -129,10 +157,9 @@ public class ReservaService
         // RN01 y RN17: el horario que ocupa empieza en el ingreso para decorar, si lo hay.
         await VerificarSuperposicionAsync(espacios, dto.IngresoDecoracion ?? inicio, fin, excluirReserva: null);
 
-        // RN24: una actividad del gremio (u otra cortesía) no se cobra, así que no necesita tarifa.
-        // SUPUESTO C14: se anota a nombre de la persona del gremio que la organiza, cargada como cliente.
+        // RN24: un evento oficial del gremio no se cobra, así que no necesita tarifa.
         decimal monto = 0;
-        if (!dto.SinCargo)
+        if (!dto.EventoOficial)
         {
             // RN07: cada espacio se cobra con su tarifa para la condición del cliente; las canchas, por hora.
             var tarifas = await TarifasAsync(idsEspacios, condicion);
@@ -149,18 +176,18 @@ public class ReservaService
 
         var reserva = new Reserva
         {
-            IdCliente = cliente.IdCliente,
+            IdCliente = cliente?.IdCliente,             // null en un evento oficial (RN24)
             IdUsuarioRegistro = _usuario.Id,            // RN25: quién la registró
             FechaHoraInicio = inicio,
             FechaHoraFin = fin,
             // RN21: este monto sigue la tarifa vigente hasta que la reserva se paga del todo
             // (lo actualiza ActualizarMontosAsync cuando cambia una tarifa).
             MontoTotal = monto,
-            SinCargo = dto.SinCargo,
+            EventoOficial = dto.EventoOficial,
             // RN05: una reserva que lleva seña nace pendiente y la confirma el pago de la seña.
             // RN20: las canchas no llevan seña: una reserva solo de canchas queda confirmada al registrarla.
-            // RN24: una reserva sin cargo tampoco lleva seña.
-            Estado = !dto.SinCargo && CalculoDeReserva.LlevaSenia(espacios) ? EstadoReserva.Pendiente : EstadoReserva.Confirmada,
+            // RN24: un evento oficial tampoco lleva seña.
+            Estado = !dto.EventoOficial && CalculoDeReserva.LlevaSenia(espacios) ? EstadoReserva.Pendiente : EstadoReserva.Confirmada,
             FechaRegistro = ahora,                      // desde acá se cuenta el plazo de la seña (C12)
         };
         CopiarDatosDelEvento(dto, reserva);
@@ -197,6 +224,11 @@ public class ReservaService
             .FirstOrDefaultAsync(r => r.IdReserva == id)
             ?? throw new NoEncontradoException($"No existe la reserva {id}.");
         ValidarQueSigaVigente(reserva, "modificar");
+        // RN24: un evento oficial se muestra con el nombre de la actividad: no puede quedar sin él.
+        if (reserva.EventoOficial && string.IsNullOrWhiteSpace(dto.TipoEvento))
+            throw new ReglaNegocioException("RN24",
+                "Un evento oficial del gremio lleva el nombre de la actividad: no lo dejes vacío.",
+                StatusCodes.Status400BadRequest);
 
         var espacios = reserva.Espacios.Select(re => re.Espacio).ToList();
         var idsEspacios = espacios.Select(e => e.IdEspacio).OrderBy(x => x).ToList();
@@ -212,9 +244,11 @@ public class ReservaService
         // RN07 y RN21: si todavía no está pagada del todo, el monto se vuelve a calcular con las
         // tarifas vigentes y el horario nuevo (en las canchas cambia con las horas).
         // SUPUESTO C10: nunca queda por debajo de lo que ya se pagó. Si falta alguna tarifa, el
-        // monto queda como estaba. Una reserva sin cargo sigue sin cargo (RN24).
+        // monto queda como estaba. Un evento oficial sigue sin cargo (RN24).
+        // RN09 (29/11/2026): pasar la reserva a otra fecha es lo que se ofrece en vez de devolver lo
+        // pagado. Los pagos quedan en la reserva; si estaba pagada del todo, el precio no cambia.
         var pagado = await PagadoAsync(id);
-        if (!reserva.SinCargo && pagado < reserva.MontoTotal)
+        if (!reserva.EventoOficial && pagado < reserva.MontoTotal)
         {
             var cliente = await _db.Clientes.FindAsync(reserva.IdCliente);
             var condicion = cliente!.EsAfiliado ? CondicionTarifaria.Afiliado : CondicionTarifaria.NoAfiliado;
@@ -233,10 +267,9 @@ public class ReservaService
 
     /// <summary>
     /// SUPUESTO RN10: la reserva no se borra; pasa a Cancelada y su horario queda libre.
-    /// RN09: quien cancela pierde la seña, sea cual sea el monto que eligió dejar (RN15). Por eso no
-    /// se calcula ninguna devolución y los pagos registrados quedan como están.
-    /// SUPUESTO C13: si además de la seña ya se había pagado el saldo, tampoco se registra su
-    /// devolución: el complejo la resuelve por fuera del sistema.
+    /// RN09: quien cancela pierde lo que pagó, la seña y también el saldo (confirmado el 29/11/2026):
+    /// el complejo no hace devoluciones. Por eso no se calcula ninguna y los pagos quedan como
+    /// están. Lo único que se ofrece es pasar la reserva a otra fecha (ModificarAsync).
     /// Una semana de un turno fijo se cancela igual: si avisan que no van, no pagan nada (RN22).
     /// </summary>
     public async Task<ReservaDetalleDto> CancelarAsync(int id)
@@ -434,9 +467,9 @@ public class ReservaService
         var reservas = await _db.Reservas
             .Include(r => r.Espacios).ThenInclude(re => re.Espacio)
             .Where(r => (r.Estado == EstadoReserva.Pendiente || r.Estado == EstadoReserva.Confirmada)
-                        && !r.SinCargo                                    // RN24: siguen sin cargo
+                        && !r.EventoOficial                               // RN24: siguen sin cargo
                         && r.FechaHoraInicio > ahora
-                        && r.Cliente.EsAfiliado == esAfiliado
+                        && r.Cliente!.EsAfiliado == esAfiliado
                         && r.Espacios.Any(re => re.IdEspacio == idEspacio))
             .ToListAsync();
         if (reservas.Count == 0)
@@ -501,7 +534,7 @@ public class ReservaService
         return new ReservaDetalleDto(
             r.IdReserva,
             r.IdCliente,
-            $"{r.Cliente.Apellido}, {r.Cliente.Nombre}",
+            Titular(r),
             r.FechaHoraInicio,
             r.FechaHoraFin,
             r.IngresoDecoracion,
@@ -513,12 +546,12 @@ public class ReservaService
             r.FechaRegistro,
             r.UsuarioRegistro.NombreUsuario,
             r.Estado == EstadoReserva.Pendiente ? _reglas.VencimientoDe(r.FechaRegistro) : null,
-            r.SinCargo,
+            r.EventoOficial,
             r.MontoTotal,
-            // RN15: lo mínimo para confirmarla. RN20 y RN24: una reserva solo de canchas, o sin
-            // cargo, no lleva seña.
-            !r.SinCargo && CalculoDeReserva.LlevaSenia(r.Espacios.Select(re => re.Espacio))
-                ? _reglas.CalcularSenia(r.MontoTotal) : 0,
+            // RN15: lo mínimo para confirmarla, según sus espacios. RN20 y RN24: una reserva solo de
+            // canchas, o un evento oficial, no lleva seña.
+            !r.EventoOficial && CalculoDeReserva.LlevaSenia(r.Espacios.Select(re => re.Espacio))
+                ? CalculoDeSenia.Minima(r.Espacios.Select(re => re.Espacio), r.MontoTotal) : 0,
             pagado,
             r.MontoTotal - pagado,
             r.Espacios.Select(re => new ReservaEspacioDto(re.IdEspacio, re.Espacio.Nombre, re.Espacio.Tipo)).ToList(),

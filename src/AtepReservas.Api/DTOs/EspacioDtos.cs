@@ -6,9 +6,12 @@ namespace AtepReservas.Api.DTOs;
 // DTO = la forma de los datos que viajan en el JSON. Se separan de las entidades
 // para no exponer navegaciones ni columnas internas, y para validar lo que llega.
 
-/// <summary>Lo que devuelve la API cuando se consulta un espacio.</summary>
+/// <summary>
+/// Lo que devuelve la API cuando se consulta un espacio. SeniaMinima es lo mínimo que hay que
+/// dejar de seña para reservarlo (RN15); null en las canchas, que no llevan seña (RN20).
+/// </summary>
 public record EspacioDto(int IdEspacio, string Nombre, TipoEspacio Tipo, string? Descripcion,
-    int Capacidad, bool Habilitado);
+    int Capacidad, bool Habilitado, decimal? SeniaMinima);
 
 /// <summary>Lo que se manda para crear (POST) o modificar (PUT) un espacio.</summary>
 public class EspacioGuardarDto
@@ -31,4 +34,11 @@ public class EspacioGuardarDto
     public int Capacidad { get; set; }
 
     public bool Habilitado { get; set; } = true;
+
+    /// <summary>
+    /// RN15 (29/11/2026): la seña mínima de este espacio, que depende de su valor. Obligatoria en
+    /// el salón, los quinchos y la cantina; las canchas no llevan (RN20).
+    /// </summary>
+    [Range(1, 100_000_000, ErrorMessage = "La seña mínima tiene que ser mayor a 0.")]
+    public decimal? SeniaMinima { get; set; }
 }

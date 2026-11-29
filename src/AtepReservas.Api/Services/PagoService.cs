@@ -5,7 +5,6 @@ using AtepReservas.Api.Errors;
 using AtepReservas.Api.Models;
 using AtepReservas.Api.Seguridad;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace AtepReservas.Api.Services;
 
@@ -13,14 +12,12 @@ public class PagoService
 {
     private readonly AtepDbContext _db;
     private readonly ReservaService _reservas;
-    private readonly ReglasOptions _reglas;
     private readonly UsuarioActual _usuario;
 
-    public PagoService(AtepDbContext db, ReservaService reservas, IOptions<ReglasOptions> reglas, UsuarioActual usuario)
+    public PagoService(AtepDbContext db, ReservaService reservas, UsuarioActual usuario)
     {
         _db = db;
         _reservas = reservas;
-        _reglas = reglas.Value;
         _usuario = usuario;
     }
 
@@ -108,8 +105,9 @@ public class PagoService
         // SUPUESTO C3: la seña se puede completar en varios pagos. Se compara todo lo pagado
         // hasta ahora, no solo este pago.
         // (Una reserva solo de canchas nace confirmada, porque no lleva seña: RN20.)
+        // RN15 (29/11/2026): la seña mínima es la de sus espacios (CalculoDeSenia).
         if (reserva.Estado == EstadoReserva.Pendiente
-            && pagado + totalDelPago >= _reglas.CalcularSenia(reserva.MontoTotal))
+            && pagado + totalDelPago >= await SeniaMinimaAsync(reserva))
         {
             // RN06: una pendiente no guarda la fecha. Si otra reserva se confirmó en ese horario,
             // la seña llega tarde: se responde 409 y el pago no se registra.
@@ -121,6 +119,19 @@ public class PagoService
         await transaccion.CommitAsync();
 
         return await _reservas.ObtenerAsync(idReserva);
+    }
+
+    /// <summary>
+    /// RN15: lo mínimo que hay que pagar para confirmar la reserva, según sus espacios. RN20 y RN24:
+    /// una reserva solo de canchas, o un evento oficial, no lleva seña (ya nace confirmada).
+    /// </summary>
+    private async Task<decimal> SeniaMinimaAsync(Reserva reserva)
+    {
+        var espacios = await _db.ReservasEspacios
+            .Where(re => re.IdReserva == reserva.IdReserva)
+            .Select(re => re.Espacio)
+            .ToListAsync();
+        return CalculoDeSenia.Minima(espacios, reserva.MontoTotal);
     }
 
     /// <summary>Pasa un pago (con sus detalles, sus medios y su usuario ya cargados) a DTO.</summary>

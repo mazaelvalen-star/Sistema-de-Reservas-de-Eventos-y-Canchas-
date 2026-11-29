@@ -39,7 +39,7 @@ string F(int masDias, int hora, int minutos = 0) =>
 // Datos iniciales que usan los casos (salen de 02_datos_iniciales.sql).
 const int Maria = 1;          // cliente afiliada
 const int Juan = 2;           // cliente no afiliado
-const int Quincho1 = 2, Quincho2 = 3, Cantina = 4, Futbol = 5, Basquet = 6, Padel = 7;
+const int Salon = 1, Quincho1 = 2, Quincho2 = 3, Cantina = 4, Futbol = 5, Basquet = 6, Padel = 7;
 const int Efectivo = 1, Transferencia = 2;
 const int PerfilAdministrador = 1, PerfilAdministrativo = 2;
 const string ClaveAdmin = "Admin.2026", ClaveAdministrativo = "Atep.2026";   // usuarios de prueba
@@ -134,14 +134,22 @@ await p.Get("ESP-01", "RF01", "Listar los espacios", "/api/espacios", 200, j => 
 await p.Get("ESP-02", "RF01", "Filtrar por tipo: hay 3 canchas", "/api/espacios?tipo=Cancha", 200, j => j.GetArrayLength() == 3);
 await p.Get("ESP-03", "RF02", "Los dos quinchos están libres ese día de 20 a 23",
     $"/api/espacios/disponibles?inicio={F(0, 20)}&fin={F(0, 23)}&tipo=Quincho", 200, j => j.GetArrayLength() == 2);
-var quincho3 = Id(await p.Post("ESP-04", "RF01", "Crear un espacio", "/api/espacios",
-    new { nombre = "Quincho 3", tipo = "Quincho", descripcion = "Quincho chico, sin parrilla", capacidad = 25 }, 201,
-    j => Txt(j, "nombre") == "Quincho 3"), "idEspacio");
+var quincho3 = Id(await p.Post("ESP-04", "RF01", "Crear un espacio, con su seña mínima", "/api/espacios",
+    new { nombre = "Quincho 3", tipo = "Quincho", descripcion = "Quincho chico, sin parrilla", capacidad = 25, seniaMinima = 15000 }, 201,
+    j => Txt(j, "nombre") == "Quincho 3" && Num(j, "seniaMinima") == 15000), "idEspacio");
 await p.Post("ESP-05", "RF01", "Nombre repetido, aunque cambien tildes y mayúsculas", "/api/espacios",
-    new { nombre = "salon principal", tipo = "Salon", capacidad = 100 }, 409, j => Regla(j, "DUPLICADO"));
+    new { nombre = "salon principal", tipo = "Salon", capacidad = 100, seniaMinima = 50000 }, 409, j => Regla(j, "DUPLICADO"));
 await p.Post("ESP-06", "RF01", "Espacio sin tipo", "/api/espacios", new { nombre = "Sin tipo", capacidad = 10 }, 400);
-await p.Put("ESP-07", "RF01", "Modificar la capacidad", $"/api/espacios/{quincho3}",
-    new { nombre = "Quincho 3", tipo = "Quincho", capacidad = 30, habilitado = true }, 200, j => Num(j, "capacidad") == 30);
+await p.Put("ESP-07", "RF01", "Modificar la capacidad y la seña mínima", $"/api/espacios/{quincho3}",
+    new { nombre = "Quincho 3", tipo = "Quincho", capacidad = 30, habilitado = true, seniaMinima = 18000 }, 200,
+    j => Num(j, "capacidad") == 30 && Num(j, "seniaMinima") == 18000);
+await p.Get("ESP-11", "RN15", "Cada espacio tiene su seña mínima: la del salón es $50.000", $"/api/espacios/{Salon}", 200,
+    j => Num(j, "seniaMinima") == 50000);
+await p.Get("ESP-12", "RN20", "Las canchas no tienen seña mínima", $"/api/espacios/{Futbol}", 200, j => EsNull(j, "seniaMinima"));
+await p.Post("ESP-13", "RN15", "Un quincho sin seña mínima", "/api/espacios",
+    new { nombre = "Quincho 4", tipo = "Quincho", capacidad = 20 }, 400, j => Regla(j, "RN15"));
+await p.Post("ESP-14", "RN20", "Una cancha con seña mínima", "/api/espacios",
+    new { nombre = "Cancha de vóley", tipo = "Cancha", capacidad = 12, seniaMinima = 10000 }, 422, j => Regla(j, "RN20"));
 await p.Delete("ESP-08", "RF01", "Dar de baja un espacio", $"/api/espacios/{quincho3}", 204);
 await p.Get("ESP-09", "RF01", "La baja es lógica: el espacio sigue, deshabilitado", $"/api/espacios/{quincho3}", 200,
     j => j.GetProperty("habilitado").GetBoolean() == false);
@@ -185,11 +193,11 @@ await p.Get("CLI-13", "RF06", "El cliente eliminado ya no existe", $"/api/client
 
 // ================================================================= RESERVAS
 p.Titulo("Reservas");
-var reservaJuan = Id(await p.Post("RES-01", "RN05", "Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado, una seña mínima de $50.000 y anotado quién la registró",
+var reservaJuan = Id(await p.Post("RES-01", "RN05", "Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado, la seña mínima del quincho ($20.000) y anotado quién la registró",
     "/api/reservas",
     new { idCliente = Juan, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(0, 20), fechaHoraFin = F(0, 23),
           tipoEvento = "Cumpleaños", cantidadInvitados = 30 }, 201,
-    j => Txt(j, "estado") == "Pendiente" && Num(j, "montoTotal") == 150000 && Num(j, "seniaRequerida") == 50000
+    j => Txt(j, "estado") == "Pendiente" && Num(j, "montoTotal") == 150000 && Num(j, "seniaRequerida") == 20000
          && Num(j, "saldo") == 150000 && !EsNull(j, "vencePendiente") && Txt(j, "registradaPor") == "admin"), "idReserva");
 await p.Post("RES-02", "RN06", "Sin seña no se guarda la fecha: otra reserva del Quincho 1 que se pisa (22 a 02) también entra",
     "/api/reservas",
@@ -231,11 +239,11 @@ await p.Post("RES-12", "RF09", "Cliente que no existe", "/api/reservas",
     new { idCliente = 9999, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(0, 20), fechaHoraFin = F(0, 23) }, 404);
 await p.Post("RES-13", "RF09", "Espacio que no existe", "/api/reservas",
     new { idCliente = Maria, idsEspacios = new[] { 9999 }, fechaHoraInicio = F(0, 20), fechaHoraFin = F(0, 23) }, 404);
-await p.Post("RES-14", "RN07", "Cantina y cancha de básquet (21 a 04): la cantina por evento, la cancha por hora, y una sola seña para todo",
+await p.Post("RES-14", "RN07", "Cantina y cancha de básquet (21 a 04): la cantina por evento, la cancha por hora, y la seña es la de la cantina",
     "/api/reservas",
     new { idCliente = Maria, idsEspacios = new[] { Cantina, Basquet }, fechaHoraInicio = F(1, 21), fechaHoraFin = F(1, 28),
           ingresoDecoracion = F(1, 11), tipoEvento = "Comunión", cantidadInvitados = 100 }, 201,
-    j => Num(j, "montoTotal") == 360000 && Num(j, "seniaRequerida") == 50000 && Txt(j, "estado") == "Pendiente"
+    j => Num(j, "montoTotal") == 360000 && Num(j, "seniaRequerida") == 25000 && Txt(j, "estado") == "Pendiente"
          && j.GetProperty("espacios").GetArrayLength() == 2);
 await p.Post("RES-15", "RN17", "Ingreso para decorar posterior al inicio del evento", "/api/reservas",
     new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(0, 20), fechaHoraFin = F(0, 23),
@@ -270,24 +278,37 @@ await p.Post("RES-26", "RN23", "Cancha por una hora y media: las canchas se rese
     j => Regla(j, "RN23"));
 await p.Put("RES-27", "RN23", "Modificar la cancha a una hora y media", $"/api/reservas/{reservaFutbol}",
     new { fechaHoraInicio = F(0, 17), fechaHoraFin = F(0, 18, 30) }, 422, j => Regla(j, "RN23"));
-await p.Post("RES-28", "RN24", "Actividad del gremio: sin cargo, sin seña y confirmada", "/api/reservas",
-    new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(4, 18), fechaHoraFin = F(4, 22),
-          tipoEvento = "Reunión del gremio", sinCargo = true }, 201,
-    j => Txt(j, "estado") == "Confirmada" && j.GetProperty("sinCargo").GetBoolean() && Num(j, "montoTotal") == 0
-         && Num(j, "seniaRequerida") == 0 && Num(j, "saldo") == 0);
-await p.Post("RES-29", "RN24", "La actividad del gremio ocupa el quincho como cualquier reserva", "/api/reservas",
+await p.Post("RES-28", "RN24", "Actividad del gremio: evento oficial, sin cliente, sin cargo, sin seña y confirmada", "/api/reservas",
+    new { idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(4, 18), fechaHoraFin = F(4, 22),
+          tipoEvento = "Reunión del gremio", eventoOficial = true }, 201,
+    j => Txt(j, "estado") == "Confirmada" && j.GetProperty("eventoOficial").GetBoolean() && EsNull(j, "idCliente")
+         && Txt(j, "cliente") == "Evento oficial: Reunión del gremio"
+         && Num(j, "montoTotal") == 0 && Num(j, "seniaRequerida") == 0 && Num(j, "saldo") == 0);
+await p.Post("RES-29", "RN24", "El evento oficial ocupa el quincho como cualquier reserva", "/api/reservas",
     new { idCliente = Juan, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(4, 20), fechaHoraFin = F(4, 23) }, 409,
     j => Regla(j, "RN01"));
+await p.Post("RES-30", "RN24", "Un evento oficial no va a nombre de un cliente", "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(5, 18), fechaHoraFin = F(5, 22),
+          tipoEvento = "Asamblea", eventoOficial = true }, 422, j => Regla(j, "RN24"));
+await p.Post("RES-31", "RN24", "Un evento oficial sin el nombre de la actividad", "/api/reservas",
+    new { idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(5, 18), fechaHoraFin = F(5, 22), eventoOficial = true }, 400,
+    j => Regla(j, "RN24"));
+await p.Post("RES-32", "RF09", "Reserva sin cliente que no es un evento oficial", "/api/reservas",
+    new { idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(5, 18), fechaHoraFin = F(5, 22) }, 400, j => Regla(j, "CLIENTE"));
+await p.Post("RES-33", "C19", "Salón y Quincho 1 en la misma reserva: la seña mínima es la suma de las dos ($70.000)", "/api/reservas",
+    new { idCliente = Juan, idsEspacios = new[] { Salon, Quincho1 }, fechaHoraInicio = F(6, 21), fechaHoraFin = F(6, 27),
+          tipoEvento = "Casamiento" }, 201,
+    j => Txt(j, "estado") == "Pendiente" && Num(j, "montoTotal") == 600000 && Num(j, "seniaRequerida") == 70000);
 
 // ================================================================= PAGOS
 p.Titulo("Pagos");
 var pagos = $"/api/reservas/{reservaJuan}/pagos";
 await p.Post("PAG-01", "C3", "Pago menor a la seña: la reserva sigue pendiente", pagos,
-    new { concepto = "Seña (primera parte)", detalles = new[] { new { idTipoPago = Efectivo, monto = 20000 } } }, 201,
-    j => Txt(j, "estado") == "Pendiente" && Num(j, "totalPagado") == 20000);
+    new { concepto = "Seña (primera parte)", detalles = new[] { new { idTipoPago = Efectivo, monto = 10000 } } }, 201,
+    j => Txt(j, "estado") == "Pendiente" && Num(j, "totalPagado") == 10000);
 await p.Post("PAG-02", "RN15", "Pago con dos medios que completa la seña: la reserva queda confirmada", pagos,
     new { concepto = "Seña", nroTicket = "0001-00000001",
-          detalles = new[] { new { idTipoPago = Efectivo, monto = 30000 }, new { idTipoPago = Transferencia, monto = 25000 } } }, 201,
+          detalles = new[] { new { idTipoPago = Efectivo, monto = 40000 }, new { idTipoPago = Transferencia, monto = 25000 } } }, 201,
     j => Txt(j, "estado") == "Confirmada" && Num(j, "totalPagado") == 75000 && Num(j, "saldo") == 75000 && EsNull(j, "vencePendiente"));
 await p.Post("PAG-03", "RF16", "Pago mayor al saldo", pagos,
     new { concepto = "Saldo", detalles = new[] { new { idTipoPago = Transferencia, monto = 100000 } } }, 422, j => Regla(j, "SALDO"));
@@ -295,7 +316,7 @@ await p.Post("PAG-04", "RF16", "Medio de pago que no existe", pagos,
     new { concepto = "Saldo", detalles = new[] { new { idTipoPago = 99, monto = 1000 } } }, 422, j => Regla(j, "TIPO_PAGO"));
 await p.Post("PAG-05", "RF16", "Pago sin detalles", pagos, new { concepto = "Saldo", detalles = Array.Empty<object>() }, 400);
 await p.Get("PAG-06", "RF18", "Consultar los pagos: son dos, el segundo tiene dos detalles y cada uno dice quién lo cobró", pagos, 200,
-    j => j.GetArrayLength() == 2 && j[1].GetProperty("detalles").GetArrayLength() == 2 && Num(j[1], "total") == 55000
+    j => j.GetArrayLength() == 2 && j[1].GetProperty("detalles").GetArrayLength() == 2 && Num(j[1], "total") == 65000
          && j.EnumerateArray().All(pago => Txt(pago, "registradoPor") == "admin"));
 await p.Post("PAG-07", "RF16", "Pagar el saldo completo", pagos,
     new { concepto = "Saldo", detalles = new[] { new { idTipoPago = Transferencia, monto = 75000 } } }, 201,
@@ -307,11 +328,11 @@ await p.Post("PAG-08", "RF16", "Pagar cuando ya no queda saldo", pagos,
 var reservaMaria2 = Id(await p.Post("PAG-09", "RN06", "Sin seña entran dos reservas del Quincho 1 que se pisan: la de María, de 20 a 23...",
     "/api/reservas",
     new { idCliente = Maria, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(2, 20), fechaHoraFin = F(2, 23) }, 201,
-    j => Txt(j, "estado") == "Pendiente" && Num(j, "seniaRequerida") == 50000), "idReserva");
+    j => Txt(j, "estado") == "Pendiente" && Num(j, "seniaRequerida") == 20000), "idReserva");
 var reservaJuan2 = Id(await p.Post("PAG-10", "RN06", "...y la de Juan, de 21 a 24", "/api/reservas",
     new { idCliente = Juan, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(2, 21), fechaHoraFin = F(2, 24) }, 201,
-    j => Txt(j, "estado") == "Pendiente" && Num(j, "seniaRequerida") == 50000), "idReserva");
-await p.Post("PAG-11", "RN15", "María elige dejar $60.000 de seña (el mínimo es $50.000): su reserva queda confirmada",
+    j => Txt(j, "estado") == "Pendiente" && Num(j, "seniaRequerida") == 20000), "idReserva");
+await p.Post("PAG-11", "RN15", "María elige dejar $60.000 de seña (la mínima del quincho es $20.000): su reserva queda confirmada",
     $"/api/reservas/{reservaMaria2}/pagos",
     new { concepto = "Seña", detalles = new[] { new { idTipoPago = Efectivo, monto = 60000 } } }, 201,
     j => Txt(j, "estado") == "Confirmada");

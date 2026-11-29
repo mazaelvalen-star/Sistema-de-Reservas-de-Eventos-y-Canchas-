@@ -46,6 +46,7 @@ public class EspacioService
 
     public async Task<EspacioDto> CrearAsync(EspacioGuardarDto dto)
     {
+        ValidarSenia(dto);
         await ValidarNombreLibreAsync(dto.Nombre, idActual: null);
 
         var espacio = new Espacio();
@@ -58,6 +59,7 @@ public class EspacioService
 
     public async Task<EspacioDto> ModificarAsync(int id, EspacioGuardarDto dto)
     {
+        ValidarSenia(dto);
         var espacio = await BuscarAsync(id);
         await ValidarNombreLibreAsync(dto.Nombre, idActual: id);
 
@@ -119,6 +121,22 @@ public class EspacioService
             throw new ReglaNegocioException("DUPLICADO", $"Ya existe un espacio llamado «{nombre}».");
     }
 
+    /// <summary>
+    /// RN15 (29/11/2026): cada espacio tiene su seña mínima, según su valor; sin ella no se podría
+    /// reservar (RN06). RN20: las canchas no llevan seña, así que no tienen.
+    /// </summary>
+    private static void ValidarSenia(EspacioGuardarDto dto)
+    {
+        if (dto.Tipo == TipoEspacio.Cancha && dto.SeniaMinima is not null)
+            throw new ReglaNegocioException("RN20",
+                "Las canchas no llevan seña: dejá la seña mínima vacía.",
+                StatusCodes.Status422UnprocessableEntity);
+        if (dto.Tipo != TipoEspacio.Cancha && dto.SeniaMinima is null)
+            throw new ReglaNegocioException("RN15",
+                "Indicá la seña mínima del espacio: es lo mínimo que hay que dejar para reservarlo.",
+                StatusCodes.Status400BadRequest);
+    }
+
     private static void CopiarDatos(EspacioGuardarDto dto, Espacio espacio)
     {
         espacio.Nombre = dto.Nombre.Trim();
@@ -126,8 +144,9 @@ public class EspacioService
         espacio.Descripcion = dto.Descripcion;
         espacio.Capacidad = dto.Capacidad;
         espacio.Habilitado = dto.Habilitado;
+        espacio.SeniaMinima = dto.SeniaMinima;
     }
 
     private static EspacioDto ADto(Espacio e) =>
-        new(e.IdEspacio, e.Nombre, e.Tipo, e.Descripcion, e.Capacidad, e.Habilitado);
+        new(e.IdEspacio, e.Nombre, e.Tipo, e.Descripcion, e.Capacidad, e.Habilitado, e.SeniaMinima);
 }

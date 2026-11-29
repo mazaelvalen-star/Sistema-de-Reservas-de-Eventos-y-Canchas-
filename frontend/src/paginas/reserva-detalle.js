@@ -31,7 +31,8 @@ export default async function reservaDetalle(lugar, { parametros }) {
   const dibujar = () => {
     const r = reserva;
     const activa = r.estado === 'Pendiente' || r.estado === 'Confirmada';
-    const conEvento = r.espacios.some((e) => e.tipo !== 'Cancha');
+    // RN24: un evento oficial siempre lleva el nombre de la actividad, aunque sea solo de canchas.
+    const conEvento = r.eventoOficial || r.espacios.some((e) => e.tipo !== 'Cancha');
     const porcentaje = r.montoTotal > 0 ? Math.min(100, (r.totalPagado / r.montoTotal) * 100) : 100;
     const acciones = html`
       ${activa && r.saldo > 0 && puede(PERMISOS.pagos) ? html`<button class="boton boton-principal" data-pagar>Registrar un pago</button>` : ''}
@@ -46,19 +47,21 @@ export default async function reservaDetalle(lugar, { parametros }) {
           <section class="panel">
             <h2>Datos</h2>
             <div class="resumen-reserva">
-              <div class="dato"><span>Cliente</span><strong>${r.cliente}</strong></div>
+              ${r.eventoOficial
+                ? html`<div class="dato"><span>A nombre de</span><strong>El gremio (evento oficial)</strong></div>`
+                : html`<div class="dato"><span>Cliente</span><strong>${r.cliente}</strong></div>`}
               <div class="dato"><span>Fecha</span><strong>${rango(r.fechaHoraInicio, r.fechaHoraFin)}</strong></div>
               <div class="dato"><span>Espacios</span>
                 <strong>${r.espacios.map((e, i) => html`${i ? ', ' : ''}<span class="tipo ${claseTipo(e.tipo)}">${e.nombre}</span>`)}</strong></div>
               ${conEvento ? html`
-                <div class="dato"><span>Evento</span><strong>${r.tipoEvento ?? 'Sin indicar'}</strong></div>
+                <div class="dato"><span>${r.eventoOficial ? 'Actividad' : 'Evento'}</span><strong>${r.tipoEvento ?? 'Sin indicar'}</strong></div>
                 <div class="dato"><span>Invitados</span><strong>${r.cantidadInvitados ?? 'Sin indicar'}</strong></div>
                 <div class="dato"><span>Ingreso para decorar</span><strong>${r.ingresoDecoracion ? fechaHora(r.ingresoDecoracion) : 'Sin indicar'}</strong></div>`
               : ''}
             </div>
             ${conEvento && r.detalleArmado ? html`<div class="dato"><span>Armado</span><p>${r.detalleArmado}</p></div>` : ''}
             ${r.idTurnoFijo ? html`<p><span class="etiqueta">fijo</span> Es una semana del <a href="#/turnos-fijos">turno fijo ${r.idTurnoFijo}</a>.</p>` : ''}
-            ${r.sinCargo ? html`<p><span class="etiqueta">sin cargo</span> Actividad del gremio: no se cobra (RN24).</p>` : ''}
+            ${r.eventoOficial ? html`<p><span class="etiqueta">oficial</span> Evento oficial del gremio: no va a nombre de un cliente y no se cobra (RN24).</p>` : ''}
             <p class="secundario" style="margin:0">Registrada por ${r.registradaPor} el ${fechaHora(r.fechaRegistro)}.</p>
           </section>
 
@@ -76,7 +79,7 @@ export default async function reservaDetalle(lugar, { parametros }) {
                       <td class="numero"><strong>${plata(p.total)}</strong></td>
                     </tr>`,
                   )}</tbody></table></div>`
-              : vacio(r.sinCargo ? 'Es sin cargo: no lleva pagos.' : 'Todavía no hay pagos.')}
+              : vacio(r.eventoOficial ? 'Es un evento oficial: no se cobra.' : 'Todavía no hay pagos.')}
           </section>
         </div>
 
@@ -93,13 +96,13 @@ export default async function reservaDetalle(lugar, { parametros }) {
             ? html`<p class="nota" style="margin-top:.75rem">Espera la seña. ${r.vencePendiente ? `Si no la deja antes del ${fechaHora(r.vencePendiente)}, vence sola.` : ''}
                 Hasta entonces no guarda el lugar: otra reserva confirmada puede ocuparlo (RN06).</p>`
             : ''}
-          ${r.estado === 'Cancelada' ? html`<p class="nota" style="margin-top:.75rem">Cancelada. La seña no se devuelve (RN09).</p>` : ''}
+          ${r.estado === 'Cancelada' ? html`<p class="nota" style="margin-top:.75rem">Cancelada. Lo pagado no se devuelve (RN09).</p>` : ''}
           ${r.estado === 'Vencida' ? html`<p class="nota" style="margin-top:.75rem">Venció sin seña: el horario quedó libre.</p>` : ''}
         </aside>
       </div>`);
 
     lugar.querySelector('[data-pagar]')?.addEventListener('click', registrarPago);
-    lugar.querySelector('[data-modificar]')?.addEventListener('click', modificar);
+    lugar.querySelector('[data-modificar]')?.addEventListener('click', () => modificar());
     lugar.querySelector('[data-cancelar-reserva]')?.addEventListener('click', cancelar);
   };
 
@@ -182,21 +185,26 @@ export default async function reservaDetalle(lugar, { parametros }) {
   };
 
   // ------------------------------------------------------------ modificar (RF10)
-  const modificar = () => {
+  // Con otraFecha: es lo que se le ofrece a quien ya pagó y no puede venir, en vez de cancelar
+  // (RN09: lo pagado no se devuelve, pero queda en la reserva si se pasa a otra fecha).
+  const modificar = ({ otraFecha = false } = {}) => {
     const r = reserva;
     const inicio = leerFecha(r.fechaHoraInicio);
     const fin = leerFecha(r.fechaHoraFin);
     const deco = r.ingresoDecoracion ? leerFecha(r.ingresoDecoracion) : null;
-    const conEvento = r.espacios.some((e) => e.tipo !== 'Cancha');
+    const conEvento = r.eventoOficial || r.espacios.some((e) => e.tipo !== 'Cancha');
     return abrirVentana({
-      titulo: `Modificar la reserva ${r.idReserva}`,
+      titulo: otraFecha ? `Pasar la reserva ${r.idReserva} a otra fecha` : `Modificar la reserva ${r.idReserva}`,
       ancho: 'ancha',
       contenido: html`<form class="formulario" novalidate>
-        <p class="secundario">Los espacios y el cliente no se cambian: para eso, cancelala y registrá otra. Si cambia el horario,
-          se vuelve a controlar que esté libre (RN01).</p>
+        ${otraFecha
+          ? html`<p class="secundario">Elegí la fecha y el horario nuevos. Lo pagado (${plata(r.totalPagado)}) queda en la reserva (RN09),
+              y se vuelve a controlar que el horario esté libre (RN01).</p>`
+          : html`<p class="secundario">Los espacios y el cliente no se cambian: para eso, cancelala y registrá otra. Si cambia el horario,
+              se vuelve a controlar que esté libre (RN01).</p>`}
         ${camposHorario({ fecha: isoDia(inicio), desde: hora(inicio), hasta: hora(fin) })}
         ${conEvento ? html`<div class="filas">
-            <label class="campo"><span>Tipo de evento</span><input name="tipoEvento" maxlength="60" value="${r.tipoEvento ?? ''}" /></label>
+            <label class="campo"><span>${r.eventoOficial ? 'Nombre de la actividad' : 'Tipo de evento'}</span><input name="tipoEvento" maxlength="60" value="${r.tipoEvento ?? ''}" ${r.eventoOficial ? 'required' : ''} /></label>
             <label class="campo"><span>Invitados</span><input name="cantidadInvitados" type="number" min="1" max="5000" value="${r.cantidadInvitados ?? ''}" /></label>
             <label class="campo"><span>Ingreso para decorar</span><input name="decoracionFecha" type="date" value="${deco ? isoDia(deco) : ''}" /></label>
             <label class="campo"><span>Hora de ingreso</span><input name="decoracionHora" type="time" step="1800" value="${deco ? hora(deco) : ''}" /></label>
@@ -232,7 +240,7 @@ export default async function reservaDetalle(lugar, { parametros }) {
               }),
             );
             cerrar(true);
-            avisar('Reserva modificada.');
+            avisar(otraFecha ? `Reserva pasada al ${rango(reserva.fechaHoraInicio, reserva.fechaHoraFin)}.` : 'Reserva modificada.');
             dibujar();
           } catch (err) {
             mostrarError(caja, err);
@@ -249,14 +257,34 @@ export default async function reservaDetalle(lugar, { parametros }) {
   };
 
   // ------------------------------------------------------------ cancelar (RF11, RN09)
+  // RN09 (29/11/2026): lo pagado no se devuelve, ni la seña ni el saldo. Si ya pagó algo, antes de
+  // cancelar se ofrece pasar la reserva a otra fecha, que es lo que hace el complejo.
   const cancelar = async () => {
     const r = reserva;
-    const texto =
-      r.totalPagado > 0
-        ? `La reserva ${r.idReserva} de ${r.cliente} se cancela y el horario queda libre. Lo pagado (${plata(r.totalPagado)}) no se devuelve: quien cancela pierde la seña (RN09).`
-        : `La reserva ${r.idReserva} de ${r.cliente} se cancela y el horario queda libre.`;
-    const si = await confirmar({ titulo: 'Cancelar la reserva', texto, boton: 'Cancelar la reserva', peligro: true });
-    if (!si) return;
+    let eleccion;
+    if (r.totalPagado > 0) {
+      eleccion = await abrirVentana({
+        titulo: 'Cancelar la reserva',
+        contenido: html`<p class="confirmacion">Ya se pagaron ${plata(r.totalPagado)} de esta reserva, y el complejo no devuelve lo
+            pagado: si se cancela, se pierde (RN09).</p>
+          <p class="confirmacion">Si no pueden venir, lo que se ofrece es <strong>pasar la reserva a otra fecha</strong>: lo pagado
+            queda en la reserva.</p>
+          <div class="acciones">
+            <button type="button" class="boton" data-cancelar>Volver</button>
+            <button type="button" class="boton boton-principal" data-otra-fecha>Pasar a otra fecha</button>
+            <button type="button" class="boton boton-peligro" data-cancelar-igual>Cancelar igual</button>
+          </div>`,
+        alAbrir: (v, cerrar) => {
+          v.querySelector('[data-otra-fecha]').addEventListener('click', () => cerrar('otra-fecha'));
+          v.querySelector('[data-cancelar-igual]').addEventListener('click', () => cerrar('cancelar'));
+        },
+      });
+    } else {
+      const texto = `La reserva ${r.idReserva} de ${r.cliente} se cancela y el horario queda libre.`;
+      eleccion = (await confirmar({ titulo: 'Cancelar la reserva', texto, boton: 'Cancelar la reserva', peligro: true })) ? 'cancelar' : null;
+    }
+    if (eleccion === 'otra-fecha') return modificar({ otraFecha: true });
+    if (eleccion !== 'cancelar') return;
     try {
       reserva = await borrar(`/reservas/${r.idReserva}`);
       avisar('Reserva cancelada.');

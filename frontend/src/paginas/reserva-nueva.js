@@ -1,6 +1,7 @@
 // Nueva reserva (RF05): cliente, horario y espacios. Mientras se completa, muestra qué espacios
 // están libres en ese horario (RN01) y cuánto saldría según la condición del cliente (RN07).
 // El precio y la seña definitivos los calcula la API al guardar.
+// Las actividades del gremio se anotan como evento oficial: sin cliente y sin cargo (RN24).
 
 import { get, post } from '../api.js';
 import {
@@ -18,11 +19,13 @@ import { cabecera, ir } from '../navegacion.js';
 import { avisar, cargando, leerFormulario, limpiarError, mientrasEspera, mostrarError } from '../ui.js';
 import { editarCliente } from './clientes.js';
 
-// RN15: la seña mínima. Es un valor de la API (Reglas:SeniaMinima en appsettings.json); acá se
-// usa solo para el cálculo previo. La que vale es la que devuelve la API al guardar.
-const SENIA_MINIMA = 50000;
+// RN15 (29/11/2026): la seña mínima depende del espacio; cada uno trae la suya (seniaMinima). Si
+// la reserva junta varios, se suman (C19). Acá es solo el cálculo previo: la que vale es la que
+// devuelve la API al guardar.
+const seniaMinimaDe = (elegidos, total) =>
+  Math.min(total, elegidos.filter((e) => e.tipo !== 'Cancha').reduce((suma, e) => suma + Number(e.seniaMinima ?? 0), 0));
 
-const tiposDeEvento = ['Cumpleaños', 'Cumpleaños de 15', 'Casamiento', 'Bautismo', 'Reunión familiar', 'Evento del gremio'];
+const tiposDeEvento = ['Cumpleaños', 'Cumpleaños de 15', 'Casamiento', 'Bautismo', 'Reunión familiar'];
 
 export default async function reservaNueva(lugar, { consulta }) {
   lugar.innerHTML = String(cargando());
@@ -48,7 +51,10 @@ export default async function reservaNueva(lugar, { consulta }) {
       <div class="pila">
         <section class="panel">
           <h2>Cliente</h2>
+          <label class="tilde" style="margin-bottom:.75rem"><input type="checkbox" name="eventoOficial" /> Evento oficial del gremio</label>
           <div data-cliente></div>
+          <p class="nota" data-nota-oficial hidden>Las actividades del gremio se anotan como evento oficial: no van a nombre de
+            un cliente, no se cobran y quedan confirmadas (RN24). Escribí el nombre de la actividad en «Datos del evento».</p>
         </section>
         <section class="panel">
           <h2>Cuándo</h2>
@@ -67,7 +73,7 @@ export default async function reservaNueva(lugar, { consulta }) {
           <h2>Datos del evento</h2>
           <div class="formulario">
             <div class="filas">
-              <label class="campo"><span>Tipo de evento</span>
+              <label class="campo"><span data-titulo-tipo>Tipo de evento</span>
                 <input name="tipoEvento" list="tipos-evento" maxlength="60" placeholder="Cumpleaños, casamiento…" />
                 <datalist id="tipos-evento">${tiposDeEvento.map((t) => html`<option value="${t}"></option>`)}</datalist></label>
               <label class="campo"><span>Invitados</span>
@@ -87,10 +93,6 @@ export default async function reservaNueva(lugar, { consulta }) {
       <aside class="panel presupuesto">
         <h2>Precio estimado</h2>
         <div data-presupuesto></div>
-        <label class="tilde" style="margin:1rem 0 .25rem">
-          <input type="checkbox" name="sinCargo" /> Actividad del gremio, sin cargo
-        </label>
-        <p class="nota">Las actividades del gremio no se cobran: quedan confirmadas sin seña (RN24).</p>
         <div data-error hidden></div>
         <div class="acciones">
           <a class="boton" href="#/reservas">Volver</a>
@@ -167,6 +169,16 @@ export default async function reservaNueva(lugar, { consulta }) {
     const hayCanchas = elegidos.some((e) => e.tipo === 'Cancha');
     form.querySelector('[data-aviso-canchas]').hidden = !(hayCanchas && horas !== null && !Number.isInteger(horas));
 
+    if (form.elements.eventoOficial.checked) {
+      // RN24: un evento oficial no tiene cliente, así que no hay tarifa que mirar.
+      lugarPresupuesto.innerHTML = String(elegidos.length
+        ? html`<p class="secundario">Evento oficial del gremio.</p>
+            ${elegidos.map((e) => html`<div class="linea"><span>${e.nombre}</span><span>${plata(0)}</span></div>`)}
+            <div class="linea total"><span>Total</span><span>${plata(0)}</span></div>
+            <p class="nota">No se cobra: queda confirmado al registrarlo, sin seña (RN24).</p>`
+        : html`<p class="secundario">Elegí al menos un espacio.</p>`);
+      return;
+    }
     if (!estado.cliente) {
       lugarPresupuesto.innerHTML = String(html`<p class="secundario">Elegí el cliente: el precio depende de si es afiliado o no.</p>`);
       return;
@@ -176,7 +188,6 @@ export default async function reservaNueva(lugar, { consulta }) {
       return;
     }
     const condicion = condicionDe(estado.cliente);
-    const sinCargo = form.elements.sinCargo.checked;
     let total = 0;
     let faltaTarifa = false;
     const lineas = elegidos.map((e) => {
@@ -190,23 +201,26 @@ export default async function reservaNueva(lugar, { consulta }) {
       total += monto;
       return html`<div class="linea"><span>${e.nombre}${porHora ? html`<br /><span class="secundario">${plata(tarifa.monto)} por hora${horas ? `, ${horas} h` : ''}</span>` : ''}</span><span>${plata(monto)}</span></div>`;
     });
-    const llevaSenia = !sinCargo && elegidos.some((e) => e.tipo !== 'Cancha');
-    const senia = llevaSenia ? Math.min(SENIA_MINIMA, total) : 0;
+    const llevaSenia = elegidos.some((e) => e.tipo !== 'Cancha');
+    const senia = llevaSenia ? seniaMinimaDe(elegidos, total) : 0;
     lugarPresupuesto.innerHTML = String(html`
       <p class="secundario">${nombreCliente(estado.cliente)}: tarifa de ${nombreCondicion[condicion].toLowerCase()}.</p>
       ${lineas}
-      <div class="linea total"><span>Total</span><span>${sinCargo ? plata(0) : plata(total)}</span></div>
+      <div class="linea total"><span>Total</span><span>${plata(total)}</span></div>
       ${faltaTarifa ? html`<p class="nota no-libre">Un espacio sin tarifa para esta condición no se puede reservar (RN07).</p>` : ''}
-      <p class="nota">${sinCargo
-        ? 'Sin cargo: queda confirmada al registrarla.'
-        : llevaSenia
-          ? `Para confirmarla hace falta una seña de al menos ${plata(senia)} (RN15). Hasta entonces no guarda el lugar (RN06).`
-          : 'Solo canchas: queda confirmada al registrarla y se paga cuando juegan (RN20).'}</p>`);
+      <p class="nota">${llevaSenia
+        ? `Para confirmarla hace falta una seña de al menos ${plata(senia)}${elegidos.filter((e) => e.tipo !== 'Cancha').length > 1 ? ', la suma de la de cada espacio' : ''} (RN15). Hasta entonces no guarda el lugar (RN06).`
+        : 'Solo canchas: queda confirmada al registrarla y se paga cuando juegan (RN20).'}</p>`);
   };
 
+  // Los datos del evento aparecen si hay algún espacio que no es cancha, o si es un evento oficial,
+  // que siempre lleva el nombre de la actividad (RN24).
   const actualizarEvento = () => {
-    const hayEvento = espacios.some((e) => estado.seleccion.has(e.idEspacio) && e.tipo !== 'Cancha');
+    const oficial = form.elements.eventoOficial.checked;
+    const hayEvento = oficial || espacios.some((e) => estado.seleccion.has(e.idEspacio) && e.tipo !== 'Cancha');
     form.querySelector('[data-evento]').hidden = !hayEvento;
+    form.querySelector('[data-titulo-tipo]').textContent = oficial ? 'Nombre de la actividad' : 'Tipo de evento';
+    form.elements.tipoEvento.placeholder = oficial ? 'Asamblea de delegados, torneo…' : 'Cumpleaños, casamiento…';
   };
 
   let espera;
@@ -216,25 +230,33 @@ export default async function reservaNueva(lugar, { consulta }) {
       espera = setTimeout(consultarDisponibilidad, 250);
     }),
   );
-  form.elements.sinCargo.addEventListener('change', dibujarPresupuesto);
+  form.elements.eventoOficial.addEventListener('change', () => {
+    const oficial = form.elements.eventoOficial.checked;
+    form.querySelector('[data-cliente]').hidden = oficial;
+    form.querySelector('[data-nota-oficial]').hidden = !oficial;
+    actualizarEvento();
+    dibujarPresupuesto();
+  });
 
   // ------------------------------------------------------------ guardar
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     limpiarError(cajaError);
     const horario = leerHorario(form);
-    if (!estado.cliente) return mostrarError(cajaError, { message: 'Elegí el cliente.' });
+    const oficial = form.elements.eventoOficial.checked;
+    if (!oficial && !estado.cliente) return mostrarError(cajaError, { message: 'Elegí el cliente.' });
     if (!horario) return mostrarError(cajaError, { message: 'Completá la fecha y el horario.' });
     if (!estado.seleccion.size) return mostrarError(cajaError, { message: 'Elegí al menos un espacio.' });
 
     const v = leerFormulario(form);
+    if (oficial && !v.tipoEvento) return mostrarError(cajaError, { message: 'Escribí el nombre de la actividad del gremio.' });
     const hayEvento = !form.querySelector('[data-evento]').hidden;
     const cuerpo = {
-      idCliente: estado.cliente.idCliente,
+      idCliente: oficial ? null : estado.cliente.idCliente,
       idsEspacios: [...estado.seleccion],
       fechaHoraInicio: horario.inicio,
       fechaHoraFin: horario.fin,
-      sinCargo: v.sinCargo,
+      eventoOficial: oficial,
       tipoEvento: hayEvento && v.tipoEvento ? v.tipoEvento : null,
       cantidadInvitados: hayEvento && v.cantidadInvitados ? Number(v.cantidadInvitados) : null,
       detalleArmado: hayEvento && v.detalleArmado ? v.detalleArmado : null,
