@@ -4,14 +4,18 @@ import { get, put } from '../api.js';
 import { fechaHora } from '../formato.js';
 import { html } from '../html.js';
 import { cabecera } from '../navegacion.js';
-import { actualizarUsuario } from '../sesion.js';
+import { actualizarUsuario, PERMISOS, puede } from '../sesion.js';
 import { avisar, cargando, leerFormulario, limpiarError, mientrasEspera, mostrarError } from '../ui.js';
 
 export default async function cuenta(lugar) {
   lugar.innerHTML = String(cargando());
-  const [yo, permisos] = await Promise.all([get('/auth/yo'), get('/permisos').catch(() => [])]);
+  // GET /api/permisos pide el permiso de usuarios: sin él, ni se pide (respondería 403) y se usan
+  // las descripciones de abajo.
+  const [yo, permisos] = await Promise.all([
+    get('/auth/yo'),
+    puede(PERMISOS.usuarios) ? get('/permisos').catch(() => []) : [],
+  ]);
   actualizarUsuario(yo); // por si un administrador le cambió el perfil
-  // GET /api/permisos pide el permiso de usuarios; si no lo tiene, usa estas descripciones.
   const conocidos = {
     CLIENTES_GESTIONAR: 'Registrar, modificar y eliminar clientes',
     RESERVAS_GESTIONAR: 'Registrar, modificar y cancelar reservas y turnos fijos',
