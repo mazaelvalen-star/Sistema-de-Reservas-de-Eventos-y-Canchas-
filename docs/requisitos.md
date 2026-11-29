@@ -64,10 +64,11 @@ sistema entre con su usuario y su clave (RN25), y los dos volvieron. Los código
 | RNF05 | La API se puede explorar y probar desde el navegador. | Swagger, en `/swagger`, con el botón Authorize para pegar el token. | — |
 | RNF06 | Las claves de los usuarios no se guardan en la base: se guarda un hash que no se puede volver atrás. | `PasswordHasher` de ASP.NET Core (PBKDF2 con sal). La respuesta nunca incluye la clave ni su hash. | USU-08 |
 | RNF07 | Una sesión vale un turno de trabajo, y quien es dado de baja pierde el acceso en el momento. | El token vence a las 8 horas (`Jwt:HorasDeValidez`). En cada pedido se revisa que el usuario y su empleado sigan activos. | USU-19 |
+| RNF08 | Cada requisito se puede usar desde una pantalla, en la computadora del complejo y también en un celular. Cada pantalla muestra solo lo que permite el perfil. | `frontend/`: una aplicación aparte que usa la API con el token. La tabla de pantallas está en `frontend/README.md`. | MAN-03 |
 
 ## Fuera de esta versión
 
-- Pantallas y comunicación por WhatsApp: ver A1 y A2 en [supuestos.md](supuestos.md).
+- Comunicación por WhatsApp: ver A2 en [supuestos.md](supuestos.md).
 - Pagos en línea, facturación electrónica y aplicación móvil: son las limitaciones que ya declara el
   README principal.
 - Pasar al sistema las reservas anotadas en el complejo: son solo las que vienen (C5), y se cargan con

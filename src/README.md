@@ -10,6 +10,8 @@ RF21 y RF23 a RF27:
   que permite su perfil (RN19, RN25, RN26).
 - **Empleados, usuarios y perfiles:** alta con domicilio, baja lógica y reparto de permisos.
 
+Las pantallas están en [`frontend/`](../frontend/README.md): usan esta API con el token del login.
+
 - **Espacios:** CRUD completo, que es el ejemplo a copiar.
 - **Clientes:** CRUD con su domicilio, búsqueda por DNI y por nombre (RN08, RN11).
 - **Tarifas y medios de pago:** lista de precios, una tarifa vigente por espacio y condición con su
@@ -300,8 +302,7 @@ todo en el mismo *pull request*.
 | --- | --- |
 | **Pasar las reservas** | Cargar las reservas que vienen, que hoy están anotadas en el complejo (solo esas: C5). Van como cualquier reserva, y su seña como un pago con su número de ticket. |
 | **Datos reales** | Reemplazar lo marcado `[PRUEBA]` en `02_datos_iniciales.sql`: espacios, capacidades y tarifas del complejo. |
-| **Alcance** | Definir si hay pantallas y qué pasa con WhatsApp (A1 y A2 en `docs/supuestos.md`), y actualizar el README principal. Si hay pantallas, son para la administración en una computadora, no un sitio web. |
-| **Pantallas** | Empiezan por el login: guardan el token y lo mandan en cada pedido. `GET /api/auth/yo` devuelve los permisos del usuario, para mostrar solo los botones que puede usar. La API ya acepta pedidos desde los orígenes de `Front:Origenes`, en `appsettings.json` (CORS). |
+| **Alcance** | Definir qué pasa con WhatsApp (A2 en `docs/supuestos.md`). |
 | **Permisos reales** | Preguntarle al complejo quién va a usar el sistema y quién carga los precios (C18). Se cambia sin programar, con `PUT /api/perfiles/{id}/permisos`. |
 
 ## Decisiones técnicas

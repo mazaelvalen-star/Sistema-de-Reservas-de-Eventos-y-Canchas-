@@ -91,15 +91,11 @@ confirma alguna, hay que programarla. RN09 pasó a ser una regla y RN13 se desca
 
 | Código | Qué se asume | Qué dice el README del proyecto | Costo si cambia |
 | --- | --- | --- | --- |
-| A1 | El sistema se demuestra con la API: Swagger y las pruebas automáticas. No hay pantallas. | El objetivo 1 y la etapa 2 del cronograma hablan de una interfaz. | Alto: hay que construir el frontend. |
 | A2 | La comunicación por WhatsApp queda para una versión futura. | Figura como entregable 5 y como etapa 8 del cronograma. | Alto |
 
-A1 se apoya en la Guía de Trabajo N.º 1 de Programación IV: para esa materia el alcance se arma
-pensando en una API REST, que es donde se muestran las funciones (Actividad 5, «Alcance y límites»).
-Las interfaces quedan fuera de la primera etapa según la misma guía, así que una guía posterior u
-otra materia del integrador podría pedirlas. Esa pregunta es para la docente, no para el complejo.
-Desde el 20/11/2026 se sabe que, si hay pantallas, son para la administración en esa computadora:
-no hace falta un sitio web.
+A1 (sin pantallas) se descartó el 29/11/2026: para presentar el sistema funcionando se hicieron las
+pantallas, en `frontend/`. Son para la administración en su computadora, no un sitio web (lo
+confirmó el complejo el 20/11/2026).
 
 A3 (sin login) se descartó el 25/11/2026: la cátedra pidió que el empleado que usa el sistema esté
 registrado con usuario y clave, aunque hoy sea una sola persona, porque esa persona puede cambiar y hay
@@ -182,3 +178,4 @@ Quedaron sin efecto por lo que confirmó el complejo. Los códigos no se reutili
 | C4 | El precio queda fijo cuando se registra la reserva. | El precio sigue la tarifa hasta que se paga todo (RN21). | 23/11/2026 |
 | C11 | Una fracción de hora de cancha se cobra en proporción: una hora y media cuesta 1,5 veces la tarifa. | No se reserva una hora y media: las canchas van siempre por horas enteras (RN23). | 25/11/2026 |
 | A3 | No hay login: el sistema lo usa una sola persona de la administración, en una computadora. | La cátedra pidió que quien usa el sistema entre con su usuario y su clave (RN25). | 25/11/2026 |
+| A1 | El sistema se demuestra con la API: Swagger y las pruebas automáticas. No hay pantallas. | Se hicieron las pantallas para presentar el sistema funcionando (`frontend/`). | 29/11/2026 |

@@ -533,6 +533,14 @@ Permitirá:
 - Dar de baja un usuario sin perder el registro de lo que hizo.
 - Registrar qué usuario cargó cada reserva, cada pago y cada cambio de precio.
 
+## 🚀 Cómo probar el sistema
+
+1. **Base de datos:** correr `database/01_esquema.sql` y `database/02_datos_iniciales.sql` en MySQL 8 ([instrucciones](database/README.md)).
+2. **API:** `dotnet run --project src/AtepReservas.Api`, que queda en `http://localhost:5080` ([instrucciones](src/README.md)).
+3. **Pantallas:** en la carpeta `frontend`, `npm install` y `npm run dev`, y abrir `http://localhost:5173` ([instrucciones](frontend/README.md)).
+
+Usuarios de prueba: `admin` (clave `Admin.2026`) y `administrativo` (clave `Atep.2026`).
+
 ## 📆 Cronograma Estimado
 
 El desarrollo del **Sistema de Eventos de un Complejo** se organizará en diferentes etapas, permitiendo avanzar de manera progresiva desde la planificación inicial hasta la implementación y presentación final del sistema.

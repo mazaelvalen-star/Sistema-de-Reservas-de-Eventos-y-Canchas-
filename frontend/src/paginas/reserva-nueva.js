@@ -1,0 +1,297 @@
+// Nueva reserva (RF05): cliente, horario y espacios. Mientras se completa, muestra qué espacios
+// están libres en ese horario (RN01) y cuánto saldría según la condición del cliente (RN07).
+// El precio y la seña definitivos los calcula la API al guardar.
+
+import { get, post } from '../api.js';
+import {
+  buscadorDeClientes,
+  camposHorario,
+  claseTipo,
+  condicionDe,
+  leerHorario,
+  nombreCliente,
+  ordenarEspacios,
+} from '../componentes.js';
+import { aApi, horasEntre, isoDia, nombreCondicion, nombreTipo, plata, rango } from '../formato.js';
+import { crudo, html } from '../html.js';
+import { cabecera, ir } from '../navegacion.js';
+import { avisar, cargando, leerFormulario, limpiarError, mientrasEspera, mostrarError } from '../ui.js';
+import { editarCliente } from './clientes.js';
+
+// RN15: la seña mínima. Es un valor de la API (Reglas:SeniaMinima en appsettings.json); acá se
+// usa solo para el cálculo previo. La que vale es la que devuelve la API al guardar.
+const SENIA_MINIMA = 50000;
+
+const tiposDeEvento = ['Cumpleaños', 'Cumpleaños de 15', 'Casamiento', 'Bautismo', 'Reunión familiar', 'Evento del gremio'];
+
+export default async function reservaNueva(lugar, { consulta }) {
+  lugar.innerHTML = String(cargando());
+  const [espaciosTodos, tarifas, clienteInicial] = await Promise.all([
+    get('/espacios?soloHabilitados=true'),
+    get('/tarifas'),
+    consulta.get('cliente') ? get(`/clientes/${consulta.get('cliente')}`) : null,
+  ]);
+  const espacios = ordenarEspacios(espaciosTodos);
+
+  const espacioInicial = espacios.find((e) => String(e.idEspacio) === consulta.get('espacio'));
+  const esCancha = espacioInicial?.tipo === 'Cancha';
+  const estado = {
+    cliente: clienteInicial,
+    seleccion: new Set(espacioInicial ? [espacioInicial.idEspacio] : []),
+    horario: null,
+    libres: null, // Set de idEspacio libres en el horario elegido, o null si todavía no se sabe
+  };
+
+  lugar.innerHTML = String(html`
+    ${cabecera('Nueva reserva', 'Elegí el cliente, el horario y los espacios. El precio sale de la tarifa de afiliado o de no afiliado.')}
+    <form class="columnas" novalidate>
+      <div class="pila">
+        <section class="panel">
+          <h2>Cliente</h2>
+          <div data-cliente></div>
+        </section>
+        <section class="panel">
+          <h2>Cuándo</h2>
+          ${camposHorario({
+            fecha: consulta.get('fecha') ?? isoDia(new Date()),
+            desde: consulta.get('desde') ?? (espacioInicial ? (esCancha ? '20:00' : '21:00') : ''),
+            hasta: consulta.get('hasta') ?? (espacioInicial ? (esCancha ? '21:00' : '04:00') : ''),
+          })}
+          <p class="nota" data-aviso-canchas hidden>Las canchas se reservan por horas enteras: por ejemplo, de 20:00 a 22:00 (RN23).</p>
+        </section>
+        <section class="panel">
+          <div class="panel-titulo"><h2>Espacios</h2><span class="secundario" data-estado-disponibilidad></span></div>
+          <ul class="lista-espacios" data-espacios></ul>
+        </section>
+        <section class="panel" data-evento hidden>
+          <h2>Datos del evento</h2>
+          <div class="formulario">
+            <div class="filas">
+              <label class="campo"><span>Tipo de evento</span>
+                <input name="tipoEvento" list="tipos-evento" maxlength="60" placeholder="Cumpleaños, casamiento…" />
+                <datalist id="tipos-evento">${tiposDeEvento.map((t) => html`<option value="${t}"></option>`)}</datalist></label>
+              <label class="campo"><span>Invitados</span>
+                <input name="cantidadInvitados" type="number" min="1" max="5000" inputmode="numeric" /></label>
+            </div>
+            <div class="filas">
+              <label class="campo"><span>Ingreso para decorar</span><input name="decoracionFecha" type="date" /></label>
+              <label class="campo"><span>Hora de ingreso</span><input name="decoracionHora" type="time" step="1800" />
+                <small>Tiene que ser antes del inicio del evento (RN17).</small></label>
+            </div>
+            <label class="campo"><span>Cómo quieren el armado</span>
+              <textarea name="detalleArmado" maxlength="500" placeholder="Mesas, sillas, escenario…"></textarea></label>
+          </div>
+        </section>
+      </div>
+
+      <aside class="panel presupuesto">
+        <h2>Precio estimado</h2>
+        <div data-presupuesto></div>
+        <label class="tilde" style="margin:1rem 0 .25rem">
+          <input type="checkbox" name="sinCargo" /> Actividad del gremio, sin cargo
+        </label>
+        <p class="nota">Las actividades del gremio no se cobran: quedan confirmadas sin seña (RN24).</p>
+        <div data-error hidden></div>
+        <div class="acciones">
+          <a class="boton" href="#/reservas">Volver</a>
+          <button type="submit" class="boton boton-principal">Registrar la reserva</button>
+        </div>
+      </aside>
+    </form>`);
+
+  const form = lugar.querySelector('form');
+  const cajaError = form.querySelector('[data-error]');
+
+  buscadorDeClientes(form.querySelector('[data-cliente]'), {
+    inicial: estado.cliente,
+    alElegir: (cliente) => {
+      estado.cliente = cliente;
+      dibujarPresupuesto();
+    },
+    alCrear: () => editarCliente(),
+  });
+
+  // ------------------------------------------------------------ espacios y disponibilidad
+  const dibujarEspacios = () => {
+    const lista = form.querySelector('[data-espacios]');
+    lista.innerHTML = String(html`${espacios.map((e) => {
+      const libre = estado.libres ? estado.libres.has(e.idEspacio) : null;
+      return html`<li><label class="opcion-espacio ${claseTipo(e.tipo)} ${libre === false ? 'ocupado' : ''}">
+        <input type="checkbox" value="${e.idEspacio}" ${estado.seleccion.has(e.idEspacio) ? crudo('checked') : ''} />
+        <span><strong>${e.nombre}</strong><br /><span class="secundario">${nombreTipo[e.tipo]}, hasta ${e.capacidad} personas</span></span>
+        ${libre === null ? '' : libre ? html`<span class="libre">Libre</span>` : html`<span class="no-libre">Ocupado</span>`}
+      </label></li>`;
+    })}`);
+    lista.querySelectorAll('input').forEach((check) =>
+      check.addEventListener('change', () => {
+        const id = Number(check.value);
+        if (check.checked) estado.seleccion.add(id);
+        else estado.seleccion.delete(id);
+        actualizarEvento();
+        dibujarPresupuesto();
+      }),
+    );
+  };
+
+  let consultaEnCurso = 0;
+  const consultarDisponibilidad = async () => {
+    estado.horario = leerHorario(form);
+    const aviso = form.querySelector('[data-estado-disponibilidad]');
+    const numero = ++consultaEnCurso;
+    if (!estado.horario || horasEntre(estado.horario.inicio, estado.horario.fin) <= 0) {
+      estado.libres = null;
+      aviso.textContent = 'Completá el horario para ver qué está libre.';
+      dibujarEspacios();
+      dibujarPresupuesto();
+      return;
+    }
+    aviso.textContent = 'Buscando…';
+    try {
+      const libres = await get(`/espacios/disponibles?inicio=${estado.horario.inicio}&fin=${estado.horario.fin}`);
+      if (numero !== consultaEnCurso) return; // llegó tarde: ya se cambió el horario
+      estado.libres = new Set(libres.map((e) => e.idEspacio));
+      aviso.textContent = `Libres ${rango(estado.horario.inicio, estado.horario.fin)}`;
+    } catch (err) {
+      estado.libres = null;
+      aviso.textContent = err.message;
+    }
+    dibujarEspacios();
+    dibujarPresupuesto();
+  };
+
+  // ------------------------------------------------------------ presupuesto
+  const dibujarPresupuesto = () => {
+    const lugarPresupuesto = form.querySelector('[data-presupuesto]');
+    const elegidos = espacios.filter((e) => estado.seleccion.has(e.idEspacio));
+    const horas = estado.horario ? horasEntre(estado.horario.inicio, estado.horario.fin) : null;
+    const hayCanchas = elegidos.some((e) => e.tipo === 'Cancha');
+    form.querySelector('[data-aviso-canchas]').hidden = !(hayCanchas && horas !== null && !Number.isInteger(horas));
+
+    if (!estado.cliente) {
+      lugarPresupuesto.innerHTML = String(html`<p class="secundario">Elegí el cliente: el precio depende de si es afiliado o no.</p>`);
+      return;
+    }
+    if (!elegidos.length) {
+      lugarPresupuesto.innerHTML = String(html`<p class="secundario">Elegí al menos un espacio.</p>`);
+      return;
+    }
+    const condicion = condicionDe(estado.cliente);
+    const sinCargo = form.elements.sinCargo.checked;
+    let total = 0;
+    let faltaTarifa = false;
+    const lineas = elegidos.map((e) => {
+      const tarifa = tarifas.find((t) => t.idEspacio === e.idEspacio && t.condicion === condicion);
+      if (!tarifa) {
+        faltaTarifa = true;
+        return html`<div class="linea"><span>${e.nombre}</span><span class="no-libre">Sin tarifa</span></div>`;
+      }
+      const porHora = e.tipo === 'Cancha';
+      const monto = porHora ? tarifa.monto * (horas ?? 0) : tarifa.monto;
+      total += monto;
+      return html`<div class="linea"><span>${e.nombre}${porHora ? html`<br /><span class="secundario">${plata(tarifa.monto)} por hora${horas ? `, ${horas} h` : ''}</span>` : ''}</span><span>${plata(monto)}</span></div>`;
+    });
+    const llevaSenia = !sinCargo && elegidos.some((e) => e.tipo !== 'Cancha');
+    const senia = llevaSenia ? Math.min(SENIA_MINIMA, total) : 0;
+    lugarPresupuesto.innerHTML = String(html`
+      <p class="secundario">${nombreCliente(estado.cliente)}: tarifa de ${nombreCondicion[condicion].toLowerCase()}.</p>
+      ${lineas}
+      <div class="linea total"><span>Total</span><span>${sinCargo ? plata(0) : plata(total)}</span></div>
+      ${faltaTarifa ? html`<p class="nota no-libre">Un espacio sin tarifa para esta condición no se puede reservar (RN07).</p>` : ''}
+      <p class="nota">${sinCargo
+        ? 'Sin cargo: queda confirmada al registrarla.'
+        : llevaSenia
+          ? `Para confirmarla hace falta una seña de al menos ${plata(senia)} (RN15). Hasta entonces no guarda el lugar (RN06).`
+          : 'Solo canchas: queda confirmada al registrarla y se paga cuando juegan (RN20).'}</p>`);
+  };
+
+  const actualizarEvento = () => {
+    const hayEvento = espacios.some((e) => estado.seleccion.has(e.idEspacio) && e.tipo !== 'Cancha');
+    form.querySelector('[data-evento]').hidden = !hayEvento;
+  };
+
+  let espera;
+  form.querySelectorAll('input[name=fecha], input[name=desde], input[name=hasta]').forEach((campo) =>
+    campo.addEventListener('input', () => {
+      clearTimeout(espera);
+      espera = setTimeout(consultarDisponibilidad, 250);
+    }),
+  );
+  form.elements.sinCargo.addEventListener('change', dibujarPresupuesto);
+
+  // ------------------------------------------------------------ guardar
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    limpiarError(cajaError);
+    const horario = leerHorario(form);
+    if (!estado.cliente) return mostrarError(cajaError, { message: 'Elegí el cliente.' });
+    if (!horario) return mostrarError(cajaError, { message: 'Completá la fecha y el horario.' });
+    if (!estado.seleccion.size) return mostrarError(cajaError, { message: 'Elegí al menos un espacio.' });
+
+    const v = leerFormulario(form);
+    const hayEvento = !form.querySelector('[data-evento]').hidden;
+    const cuerpo = {
+      idCliente: estado.cliente.idCliente,
+      idsEspacios: [...estado.seleccion],
+      fechaHoraInicio: horario.inicio,
+      fechaHoraFin: horario.fin,
+      sinCargo: v.sinCargo,
+      tipoEvento: hayEvento && v.tipoEvento ? v.tipoEvento : null,
+      cantidadInvitados: hayEvento && v.cantidadInvitados ? Number(v.cantidadInvitados) : null,
+      detalleArmado: hayEvento && v.detalleArmado ? v.detalleArmado : null,
+      ingresoDecoracion: hayEvento && v.decoracionFecha && v.decoracionHora ? aApi(v.decoracionFecha, v.decoracionHora) : null,
+    };
+    try {
+      const reserva = await mientrasEspera(form.querySelector('button[type=submit]'), () => post('/reservas', cuerpo));
+      avisar(
+        reserva.estado === 'Confirmada'
+          ? `Reserva ${reserva.idReserva} registrada y confirmada.`
+          : `Reserva ${reserva.idReserva} registrada. Falta la seña para confirmarla.`,
+      );
+      ir(`/reservas/${reserva.idReserva}`);
+    } catch (err) {
+      mostrarError(cajaError, err);
+      if (err.regla === 'RN01' && err.datos) mostrarAlternativas(err.datos);
+    }
+  });
+
+  // RN01: si el horario choca, la API dice con qué reservas y qué espacios del mismo tipo están libres.
+  const mostrarAlternativas = ({ conflictos = [], alternativas = [] }) => {
+    const caja = cajaError.querySelector('.error');
+    const lineas = html`
+      ${conflictos.length
+        ? html`<ul>${conflictos.map(
+            (c) => html`<li>${c.espacio}: reserva ${c.idReserva}, ${rango(c.fechaHoraInicio, c.fechaHoraFin)}</li>`,
+          )}</ul>`
+        : ''}
+      <div class="alternativas">
+        ${alternativas.length
+          ? html`<p>Libres en ese horario:</p>
+              <ul>${alternativas.map(
+                (a) => html`<li><button type="button" class="boton boton-chico" data-alternativa="${a.idEspacio}">Usar ${a.nombre}</button></li>`,
+              )}</ul>`
+          : html`<p>No hay otro espacio del mismo tipo libre en ese horario. Probá con otro día u horario.</p>`}
+      </div>`;
+    const regla = caja.querySelector('.regla');
+    if (regla) regla.insertAdjacentHTML('beforebegin', String(lineas));
+    else caja.insertAdjacentHTML('beforeend', String(lineas));
+    caja.querySelectorAll('[data-alternativa]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const alternativa = espacios.find((x) => String(x.idEspacio) === b.dataset.alternativa);
+        const ocupado = conflictos.find((c) => {
+          const espacio = espacios.find((x) => x.idEspacio === c.idEspacio);
+          return estado.seleccion.has(c.idEspacio) && espacio?.tipo === alternativa.tipo;
+        });
+        if (ocupado) estado.seleccion.delete(ocupado.idEspacio);
+        estado.seleccion.add(alternativa.idEspacio);
+        limpiarError(cajaError);
+        dibujarEspacios();
+        dibujarPresupuesto();
+        avisar(`Cambiado por ${alternativa.nombre}. Revisá y registrá la reserva.`);
+      }),
+    );
+  };
+
+  dibujarEspacios();
+  actualizarEvento();
+  await consultarDisponibilidad();
+}

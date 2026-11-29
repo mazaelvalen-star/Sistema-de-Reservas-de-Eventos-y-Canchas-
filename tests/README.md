@@ -5,6 +5,7 @@
 | Automáticas de la API | 161 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
 | Restricciones de la base (MAN-02) | 29 intentos de guardar o borrar datos que la base no debe permitir. | `restricciones.sql` |
 | Vencimiento de reservas (MAN-01) | Que una reserva pendiente que no recibe la seña en 72 horas pasa a `Vencida` y ya no acepta pagos (C12). | Se hace a mano, más abajo. |
+| Recorrido de las pantallas (MAN-03) | Que cada pantalla funcione con la API de verdad: reservar, cobrar, cancelar, cambiar un precio y los permisos de cada perfil. | Se hace a mano, más abajo. |
 
 Todas arrancan con **la base recién creada**: los casos dependen de los datos iniciales (los clientes
 1 y 2, los espacios 1 a 7, los usuarios `admin` y `administrativo`), y cada corrida deja reservas,
@@ -351,10 +352,27 @@ tarifas. R21 a R24 prueban lo que sumó el DER v6: los turnos fijos y las reserv
 El script no deja nada guardado, pero después hay que recrear la base: los intentos fallidos hacen
 avanzar los id automáticos.
 
+### MAN-03 · Recorrido de las pantallas (RNF08)
+
+Con la base recién creada, la API corriendo y las pantallas levantadas (`frontend/README.md`):
+
+| Paso | Qué hacer | Qué tiene que pasar |
+| --- | --- | --- |
+| 1 | Entrar con `admin` y una clave equivocada. | «Usuario o clave incorrectos.» |
+| 2 | Entrar con `admin` / `Admin.2026`. | El inicio, con las reservas de hoy y de la semana. |
+| 3 | Nueva reserva: Juan Pérez, el Quincho 1, mañana de 21:00 a 02:00. | El precio estimado es $150.000 con una seña de $50.000. Se registra «Pendiente de seña». |
+| 4 | En el detalle, registrar un pago de $30.000 en efectivo y otro medio, transferencia, por $20.000. | Un solo pago con dos medios. La reserva queda «Confirmada». |
+| 5 | Otra nueva reserva para Juan Pérez, del Quincho 1, en el mismo horario. | La API la rechaza (RN01) y ofrece el Quincho 2. Al usarlo, se registra. |
+| 6 | Agenda: el día de mañana. | Las dos reservas en sus filas; la del paso 5, con borde punteado. |
+| 7 | Tarifas: cambiar la del Quincho 2 para no afiliados y abrir el historial. | El precio nuevo desde hoy y el anterior hasta ayer. La reserva del paso 5, que no tiene pagos, pasa al precio nuevo. |
+| 8 | Cancelar la reserva del paso 5. | Queda «Cancelada» y el horario vuelve a estar libre en Disponibilidad. |
+| 9 | Salir y entrar con `administrativo` / `Atep.2026`. | El menú no tiene Usuarios, y en Tarifas no aparece Cambiar. |
+| 10 | Con la ventana angosta, como en un celular. | El menú se abre con el botón «Menú» y las tablas se pueden deslizar. |
+
 ## Registro de corridas
 
 Anotá cada corrida completa, sobre todo antes de una entrega.
 
-| Fecha | Quién | Automáticas | MAN-01 | MAN-02 | Observaciones |
-| --- | --- | --- | --- | --- | --- |
-|  |  | de 161 |  | de 29 |  |
+| Fecha | Quién | Automáticas | MAN-01 | MAN-02 | MAN-03 | Observaciones |
+| --- | --- | --- | --- | --- | --- | --- |
+|  |  | de 161 |  | de 29 |  |  |
