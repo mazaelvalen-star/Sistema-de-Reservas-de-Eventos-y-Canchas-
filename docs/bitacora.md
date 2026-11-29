@@ -206,3 +206,33 @@ hizo cada cosa. Sacar el login con el DER v5 fue un error, y nos atrasó.
 
 - Las pantallas (A1), que ahora empiezan por el login.
 - Preguntarle al complejo quiénes van a usar el sistema y quién carga los precios (C18).
+
+## Sprint 3: las pantallas · 29/11/2026
+
+**Objetivo.** Presentar el sistema funcionando de punta a punta: hasta ahora se demostraba con Swagger
+y las pruebas automáticas (A1).
+
+**Hecho** (Matías Amarilla)
+
+- `frontend/`: las pantallas de la administración, en JavaScript sin frameworks, con Vite. Login,
+  inicio, agenda de 7 días, reservas (lista, alta, detalle, cobro, modificación y cancelación),
+  disponibilidad, clientes, turnos fijos, tarifas con historial, espacios, medios de pago, usuarios y
+  mi cuenta.
+- Cada pantalla muestra solo lo que permite el perfil del usuario (RN19).
+- La nueva reserva muestra qué espacios están libres y el precio estimado mientras se completa. Si
+  el horario choca (RN01), ofrece los espacios libres del mismo tipo.
+- Se probaron todas las pantallas con un navegador automático contra una copia de la API con los
+  mismos datos. Falta la prueba a mano contra la API real (MAN-03).
+
+**Decisiones**
+
+- Sin frameworks: lo que hace cada pantalla se lee en un solo archivo, y alcanza con `npm install`.
+- Vite pasa los pedidos de `/api` a la API (*proxy*): no hace falta configurar CORS para programar.
+- La agenda arranca hoy y muestra 7 días, porque la administración mira lo que viene.
+- El precio de la nueva reserva es un cálculo previo: el que vale es el que devuelve la API al guardar.
+- A1 (sin pantallas) se descarta.
+
+**Quedó pendiente**
+
+- Correr MAN-03 con la API real.
+- La comunicación por WhatsApp (A2).
