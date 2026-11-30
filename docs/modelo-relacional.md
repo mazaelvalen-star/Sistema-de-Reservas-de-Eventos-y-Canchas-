@@ -1,6 +1,6 @@
 # Modelo relacional
 
-Versión 7, del 25/11/2026. Sale del DER conceptual ([der-chen-v7.png](der-chen-v7.png)) y es lo que crea
+Versión 8, del 29/11/2026. Sale del DER conceptual ([der-chen-v8.png](der-chen-v8.png)) y es lo que crea
 [`database/01_esquema.sql`](../database/01_esquema.sql): 15 tablas. El detalle de cada columna (tipo, si
 acepta nulos, restricciones) está en el [diccionario de datos](diccionario-de-datos.md).
 
@@ -27,7 +27,7 @@ tabla a la que apuntan después de la flecha; `UQ` marca un valor que no se repi
 
 **Espacios y precios**
 
-- ESPACIO (<ins>id_espacio</ins>, nombre `UQ`, tipo, descripcion, capacidad, habilitado)
+- ESPACIO (<ins>id_espacio</ins>, nombre `UQ`, tipo, descripcion, capacidad, habilitado, senia_minima)
 - TARIFA (<ins>id_tarifa</ins>, *id_espacio* → ESPACIO, *id_usuario_registro* → USUARIO, condicion, monto,
   fecha_desde, fecha_hasta) · `UQ` (id_espacio, condicion, fecha_desde) y, como mucho, una tarifa vigente
   (fecha_hasta nula) por espacio y condición
@@ -37,9 +37,9 @@ tabla a la que apuntan después de la flecha; `UQ` marca un valor que no se repi
 
 - TURNO_FIJO (<ins>id_turno_fijo</ins>, *id_cliente* → CLIENTE, *id_espacio* → ESPACIO,
   *id_usuario_registro* → USUARIO, primer_inicio, primer_fin, fecha_baja, fecha_registro)
-- RESERVA (<ins>id_reserva</ins>, *id_cliente* → CLIENTE, *id_usuario_registro* → USUARIO,
+- RESERVA (<ins>id_reserva</ins>, *id_cliente* → CLIENTE (nula en un evento oficial), *id_usuario_registro* → USUARIO,
   *id_turno_fijo* → TURNO_FIJO (puede ser nula), fecha_hora_inicio, fecha_hora_fin, ingreso_decoracion,
-  tipo_evento, cantidad_invitados, detalle_armado, monto_total, sin_cargo, estado, fecha_registro) ·
+  tipo_evento, cantidad_invitados, detalle_armado, monto_total, evento_oficial, estado, fecha_registro) ·
   `UQ` (id_turno_fijo, fecha_hora_inicio)
 - RESERVA_ESPACIO (<ins>id_reserva_espacio</ins>, *id_reserva* → RESERVA, *id_espacio* → ESPACIO) ·
   `UQ` (id_reserva, id_espacio)
@@ -60,7 +60,7 @@ va en uno de los dos lados y con `UNIQUE`; una N:M se convierte en una tabla int
 | USUARIO tiene PERFIL | N:1 | `usuario.id_perfil`: un solo perfil por usuario (S8) |
 | PERFIL otorga PERMISO | N:M | Tabla PERFIL_PERMISO, con clave primaria compuesta |
 | CLIENTE pacta TURNO_FIJO | 1:N | `turno_fijo.id_cliente` |
-| CLIENTE realiza RESERVA | 1:N | `reserva.id_cliente` |
+| CLIENTE realiza RESERVA | 1:N | `reserva.id_cliente`, que puede quedar nula: un evento oficial del gremio no tiene cliente (0,1) (RN24) |
 | TURNO_FIJO genera RESERVA | 1:N | `reserva.id_turno_fijo`, que puede quedar nula: la mayoría de las reservas no son de un turno fijo (0,1) |
 | TURNO_FIJO se juega en ESPACIO | N:1 | `turno_fijo.id_espacio` |
 | RESERVA incluye ESPACIO | N:M | Tabla RESERVA_ESPACIO |
@@ -83,10 +83,21 @@ Las tablas están en tercera forma normal:
   detalles.
 
 `reserva.monto_total` se guarda a propósito, aunque se calcule con TARIFA: es el importe de esa reserva.
-Sigue al precio vigente mientras no esté pagada del todo (RN21), pero después queda fijo, y una reserva sin
-cargo vale cero (RN24). Con el historial de TARIFA se puede saber qué precio regía cada día (RN27).
+Sigue al precio vigente mientras no esté pagada del todo (RN21), pero después queda fijo, y un evento
+oficial vale cero (RN24). Con el historial de TARIFA se puede saber qué precio regía cada día (RN27). La
+seña mínima de una reserva no se guarda: sale de la `senia_minima` de sus espacios (RN15, C19).
 
-## Qué cambió respecto de la v6
+## Qué cambió respecto de la v7
+
+Las respuestas del complejo del 29/11/2026:
+
+- ESPACIO suma `senia_minima`: la seña mínima depende del valor del espacio (RN15). Las canchas no tienen,
+  porque no llevan seña (RN20).
+- RESERVA: `sin_cargo` pasa a `evento_oficial`, y `id_cliente` puede quedar nula. Las actividades del
+  gremio se anotan como evento oficial, no a nombre de una persona (RN24). Por eso, en el DER, una
+  RESERVA es de (0,1) CLIENTE.
+
+## Qué cambió de la v6 a la v7
 
 - Vuelven EMPLEADO, USUARIO, PERFIL y PERMISO: la cátedra pidió que cada persona que usa el sistema entre
   con su usuario y su clave (RN25).
@@ -100,9 +111,9 @@ cargo vale cero (RN24). Con el historial de TARIFA se puede saber qué precio re
 
 ## Archivos
 
-- [der-chen-v7.png](der-chen-v7.png): el DER conceptual, con rectángulos, rombos y óvalos.
-  [der-chen-v7.drawio](der-chen-v7.drawio) es el mismo diagrama para abrir y editar en
+- [der-chen-v8.png](der-chen-v8.png): el DER conceptual, con rectángulos, rombos y óvalos.
+  [der-chen-v8.drawio](der-chen-v8.drawio) es el mismo diagrama para abrir y editar en
   [draw.io](https://app.diagrams.net).
-- [der-v7.png](der-v7.png): el DER lógico en notación pata de gallo, con las tablas y sus claves.
+- [der-v8.png](der-v8.png): el DER lógico en notación pata de gallo, con las tablas y sus claves.
 - Para ver el diagrama en MySQL Workbench: crear la base con `01_esquema.sql` y usar
   *Database > Reverse Engineer*.

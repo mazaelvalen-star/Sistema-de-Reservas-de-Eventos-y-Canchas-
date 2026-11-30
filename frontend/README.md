@@ -49,16 +49,16 @@ sin `Jwt:Clave` configurada.
 | Pantalla | Qué hace | Requisitos |
 | --- | --- | --- |
 | Iniciar sesión | Usuario y clave. Guarda el token y los permisos del usuario. | RF20 |
-| Inicio | Las reservas de hoy, las de los próximos 7 días y las que esperan la seña, con su vencimiento. | RF09 |
-| Agenda | Una fila por espacio y una columna por día, desde hoy. Tocar un hueco abre una reserva nueva para ese espacio y ese día. | RF06, RF09 |
-| Reservas | Lista con filtros por fecha, estado y espacio. | RF09 |
-| Nueva reserva | Cliente, horario y espacios. Muestra qué está libre en ese horario y el precio estimado según la condición del cliente. Si choca con otra reserva, ofrece los espacios libres del mismo tipo. | RF05, RF06, RN01, RN07 |
-| Detalle de una reserva | Datos, cuenta (total, seña, pagado, saldo) y pagos. Registrar un pago, con uno o varios medios; modificar; cancelar. | RF10, RF11, RF17, RF18 |
-| Disponibilidad | Qué espacios están libres y cuáles ocupados en un horario, con el botón para reservar. | RF06 |
-| Clientes | Búsqueda, alta, modificación y baja. Cada cliente muestra sus reservas. | RF01 a RF04 |
+| Inicio | Las reservas de hoy, las de los próximos 7 días y las que esperan la seña, con su vencimiento. | RF11, RF15 |
+| Agenda | Una fila por espacio y una columna por día, desde hoy. Tocar un hueco abre una reserva nueva para ese espacio y ese día. | RF02, RF09, RF11 |
+| Reservas | Lista con filtros por fecha, estado y espacio. | RF11 |
+| Nueva reserva | Cliente, horario y espacios; o «Evento oficial del gremio», sin cliente y sin cargo (RN24). Muestra qué está libre en ese horario y el precio estimado según la condición del cliente. Si choca con otra reserva, ofrece los espacios libres del mismo tipo. | RF02, RF09, RF10, RN01, RN07, RN15, RN24 |
+| Detalle de una reserva | Datos, cuenta (total, seña, pagado, saldo) y pagos. Registrar un pago, con uno o varios medios; modificar; cancelar. Si ya pagó algo, antes de cancelar ofrece pasarla a otra fecha, porque lo pagado no se devuelve (RN09). | RF12 a RF14, RF16 a RF18 |
+| Disponibilidad | Qué espacios están libres y cuáles ocupados en un horario, con el botón para reservar. | RF02 |
+| Clientes | Búsqueda, alta, modificación y baja. Cada cliente muestra sus reservas. | RF03 a RF06 |
 | Turnos fijos | Lista, alta y baja. Cada turno lleva a sus semanas. | RF23 |
 | Tarifas | El precio vigente de cada espacio y su historial. Cambiar o quitar un precio. | RF07, RF08, RF24 |
-| Espacios y medios de pago | Alta, modificación y baja. | RF12 a RF14, RF19 |
+| Espacios y medios de pago | Alta, modificación y baja. Cada espacio tiene su seña mínima; las canchas no llevan (RN15, RN20). | RF01, RF19 |
 | Usuarios | Usuarios, empleados y perfiles con sus permisos. Solo con el permiso de usuarios. | RF21, RF25, RF26 |
 | Mi cuenta | Quién inició sesión, qué puede hacer y el cambio de la propia clave. | RF20 |
 
@@ -114,5 +114,10 @@ Un recorrido corto que muestra las reglas principales:
 3. En el detalle, **registrar la seña** con dos medios (efectivo y transferencia): queda confirmada.
 4. Otra **nueva reserva** en el mismo quincho y horario: la API la rechaza (RN01) y ofrece el
    Quincho 2, que está libre. Usarlo y registrarla.
-5. **Tarifas**: cambiar un precio y abrir el historial (RN27).
-6. Salir y entrar como `administrativo`: no ve Usuarios ni puede cambiar precios (RN12, RN19).
+5. **Cancelar** la reserva del paso 3: como ya pagó la seña, el sistema avisa que no se devuelve y
+   ofrece **pasarla a otra fecha** (RN09). Pasarla a la semana siguiente: sigue confirmada.
+6. **Nueva reserva** marcando «Evento oficial del gremio»: no pide cliente, no se cobra y queda
+   confirmada (RN24).
+7. **Espacios**: cada uno con su seña mínima (RN15); las canchas no llevan (RN20).
+8. **Tarifas**: cambiar un precio y abrir el historial (RN27).
+9. Salir y entrar como `administrativo`: no ve Usuarios ni puede cambiar precios (RN12, RN19).

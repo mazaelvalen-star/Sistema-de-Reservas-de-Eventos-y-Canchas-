@@ -29,35 +29,40 @@ public class ReservaModificarDto
 }
 
 /// <summary>
-/// Para crear una reserva (POST): lo modificable, más el cliente, los espacios y si se cobra.
-/// SinCargo no se puede cambiar después: para eso se cancela y se hace otra.
+/// Para crear una reserva (POST): lo modificable, más el cliente, los espacios y si es un evento
+/// oficial. EventoOficial no se puede cambiar después: para eso se cancela y se hace otra.
 /// </summary>
 public class ReservaCrearDto : ReservaModificarDto
 {
+    /// <summary>El titular. Va siempre, salvo en un evento oficial del gremio (RN24), que no tiene cliente.</summary>
     [Range(1, int.MaxValue, ErrorMessage = "Indicá el cliente.")]
-    public int IdCliente { get; set; }
+    public int? IdCliente { get; set; }
 
     [MinLength(1, ErrorMessage = "Elegí al menos un espacio.")]
     public List<int> IdsEspacios { get; set; } = new();
 
     /// <summary>
-    /// RN24: true para una actividad del gremio, que se presta de cortesía, u otra cortesía del
-    /// complejo. No se cobra, no lleva seña y queda confirmada.
+    /// RN24 (29/11/2026): true para una actividad del gremio, que se anota como evento oficial. No
+    /// tiene cliente, no se cobra, no lleva seña y queda confirmada. El nombre de la actividad va
+    /// en TipoEvento, que en ese caso es obligatorio.
     /// </summary>
-    public bool SinCargo { get; set; }
+    public bool EventoOficial { get; set; }
 }
 
-/// <summary>Una fila del calendario. IdTurnoFijo dice de qué turno fijo es la semana (RN22).</summary>
+/// <summary>
+/// Una fila del calendario. IdTurnoFijo dice de qué turno fijo es la semana (RN22). En un evento
+/// oficial (RN24), Cliente trae «Evento oficial:» y el nombre de la actividad.
+/// </summary>
 public record ReservaResumenDto(int IdReserva, string Cliente, DateTime FechaHoraInicio, DateTime FechaHoraFin,
-    EstadoReserva Estado, decimal MontoTotal, List<string> Espacios, int? IdTurnoFijo);
+    EstadoReserva Estado, decimal MontoTotal, List<string> Espacios, int? IdTurnoFijo, bool EventoOficial);
 
 public record ReservaEspacioDto(int IdEspacio, string Nombre, TipoEspacio Tipo);
 
 /// <summary>Una reserva completa, con lo que falta pagar.</summary>
 public record ReservaDetalleDto(
     int IdReserva,
-    int IdCliente,
-    string Cliente,
+    int? IdCliente,             // null en un evento oficial (RN24)
+    string Cliente,             // «Apellido, Nombre», o «Evento oficial:» y el nombre de la actividad
     DateTime FechaHoraInicio,
     DateTime FechaHoraFin,
     DateTime? IngresoDecoracion,
@@ -69,9 +74,9 @@ public record ReservaDetalleDto(
     DateTime FechaRegistro,
     string RegistradaPor,       // RN25: el usuario que la registró
     DateTime? VencePendiente,   // C12: hasta cuándo se puede dejar la seña (solo si está pendiente; no guarda el lugar, RN06)
-    bool SinCargo,              // RN24: actividad del gremio u otra cortesía
+    bool EventoOficial,         // RN24: actividad del gremio, sin cliente y sin cargo
     decimal MontoTotal,
-    decimal SeniaRequerida,     // RN15: lo mínimo para confirmarla; 0 si es solo de canchas (RN20) o sin cargo (RN24)
+    decimal SeniaRequerida,     // RN15: la seña mínima de sus espacios; 0 si es solo de canchas (RN20) o un evento oficial (RN24)
     decimal TotalPagado,
     decimal Saldo,
     List<ReservaEspacioDto> Espacios,

@@ -38,7 +38,7 @@ Content-Type: application/json
   "cantidadInvitados": 30
 }
 
-### 4. Seña de la reserva del paso 3 (id 2): el mínimo es $50.000 y Juan elige dejar $75.000, en dos partes
+### 4. Seña de la reserva del paso 3 (id 2): la mínima del Quincho 1 es $20.000 y Juan elige dejar $75.000, en dos partes
 ###    → pasa a Confirmada (RN05 + RN15)
 POST {{api}}/reservas/2/pagos
 Authorization: Bearer {{token}}
@@ -97,7 +97,7 @@ Authorization: Bearer {{token}}
 GET {{api}}/reservas?desde=2027-04-01&hasta=2027-05-01
 Authorization: Bearer {{token}}
 
-### 10. Cancelar (RN10): no se borra, pasa a Cancelada y libera el horario. El complejo se queda con la seña (RN09)
+### 10. Cancelar (RN10): no se borra, pasa a Cancelada y libera el horario. El complejo se queda con lo pagado (RN09)
 DELETE {{api}}/reservas/2
 Authorization: Bearer {{token}}
 
@@ -122,7 +122,8 @@ Content-Type: application/json
   "nombre": "Quincho 3",
   "tipo": "Quincho",
   "descripcion": "Quincho chico, sin parrilla",
-  "capacidad": 25
+  "capacidad": 25,
+  "seniaMinima": 15000
 }
 
 ### 13. Nombre repetido (sin tilde también cuenta) → 409
@@ -133,7 +134,8 @@ Content-Type: application/json
 {
   "nombre": "salon principal",
   "tipo": "Salon",
-  "capacidad": 100
+  "capacidad": 100,
+  "seniaMinima": 50000
 }
 
 ### 14. La reserva de ejemplo de los datos iniciales: la seña se pagó en efectivo y por transferencia
@@ -378,18 +380,18 @@ Content-Type: application/json
   "fechaHoraFin": "2027-04-12T19:30:00"
 }
 
-### 40. Reunión del gremio en el salón → 201 Confirmada, sin cargo: monto 0 y sin seña (RN24). Le toca el id 5
+### 40. Reunión del gremio en el salón → 201 Confirmada, como evento oficial: sin cliente, monto 0 y sin seña (RN24).
+###     Le toca el id 5. El nombre de la actividad va en tipoEvento, y es obligatorio
 POST {{api}}/reservas
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "idCliente": 1,
   "idsEspacios": [1],
   "fechaHoraInicio": "2027-04-14T18:00:00",
   "fechaHoraFin": "2027-04-14T22:00:00",
   "tipoEvento": "Reunión del gremio",
-  "sinCargo": true
+  "eventoOficial": true
 }
 
 ### 41. Turno fijo: Juan juega al pádel los martes de 21 a 22 → 201 (RN22)

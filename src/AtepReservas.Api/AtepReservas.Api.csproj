@@ -12,6 +12,9 @@
   <ItemGroup>
     <!-- Proveedor de EF Core para MySQL. La versión 9 trae EF Core 9, que funciona en .NET 10. -->
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
+    <!-- El conector que usa Pomelo. Pomelo 9.0.0 trae la versión 2.4.0, que tiene una
+         vulnerabilidad conocida (GHSA-473q-m89c-ghf8); la 2.6.2 la corrige y es compatible. -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
     <!-- Inicio de sesión con token JWT (RN25). -->
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <!-- Swagger: la página para probar la API desde el navegador. -->

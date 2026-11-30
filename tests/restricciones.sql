@@ -1,9 +1,9 @@
 -- =====================================================================
 --  restricciones.sql — pruebas de las restricciones de la base (MAN-02)
 --
---  Intenta guardar o borrar 29 cosas que la base NO debe permitir y
+--  Intenta guardar o borrar 34 cosas que la base NO debe permitir y
 --  muestra una tabla con el resultado de cada intento. La prueba sale
---  bien si los 29 casos dicen "OK: rechazado".
+--  bien si los 34 casos dicen "OK: rechazado".
 --
 --  Cómo correrlo, con la base recién creada:
 --    Workbench:  File > Open SQL Script, y el rayo.
@@ -130,9 +130,11 @@ BEGIN
   VALUES (2, 1, @turno, '2027-05-04 21:00:00', '2027-05-04 22:00:00', 50000, 'Confirmada');
   CALL anotar_caso('R23', 'Dos reservas del mismo turno fijo en la misma semana (uq_reserva_turno_semana)');
 
-  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, sin_cargo)
-  VALUES (1, 1, '2027-05-05 18:00:00', '2027-05-05 22:00:00', 1000, TRUE);
-  CALL anotar_caso('R24', 'Reserva sin cargo con monto, RN24 (ck_reserva_sin_cargo)');
+  -- R24 probaba una reserva sin cargo con monto (DER v6 y v7). Desde la v8 es un evento oficial,
+  -- que tampoco se cobra.
+  INSERT INTO reserva (id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, tipo_evento, monto_total, evento_oficial)
+  VALUES (1, '2027-05-05 18:00:00', '2027-05-05 22:00:00', 'Asamblea', 1000, TRUE);
+  CALL anotar_caso('R24', 'Evento oficial con monto, RN24 (ck_reserva_evento_oficial)');
 
   -- Un empleado válido sin usuario, para los casos de usuarios (DER v7).
   INSERT INTO domicilio (calle, numero, localidad) VALUES ('Otra calle de prueba', '2', 'Tucuman');
@@ -168,6 +170,25 @@ BEGIN
   INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total)
   VALUES (1, 999, '2027-05-06 18:00:00', '2027-05-06 22:00:00', 1000);
   CALL anotar_caso('R33', 'Reserva registrada por un usuario que no existe, RN25 (fk_reserva_usuario)');
+
+  -- DER v8 (respuestas del complejo del 29/11/2026).
+  INSERT INTO espacio (nombre, tipo, capacidad, senia_minima) VALUES ('Quincho de prueba', 'Quincho', 20, NULL);
+  CALL anotar_caso('R34', 'Quincho sin seña mínima, RN15 (ck_espacio_senia)');
+
+  INSERT INTO espacio (nombre, tipo, capacidad, senia_minima) VALUES ('Cancha de prueba', 'Cancha', 10, 5000);
+  CALL anotar_caso('R35', 'Cancha con seña mínima, RN20 (ck_espacio_senia)');
+
+  INSERT INTO reserva (id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total)
+  VALUES (1, '2027-05-07 18:00:00', '2027-05-07 22:00:00', 1000);
+  CALL anotar_caso('R36', 'Reserva sin cliente que no es evento oficial (ck_reserva_evento_oficial)');
+
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, tipo_evento, monto_total, evento_oficial)
+  VALUES (1, 1, '2027-05-08 18:00:00', '2027-05-08 22:00:00', 'Asamblea', 0, TRUE);
+  CALL anotar_caso('R37', 'Evento oficial a nombre de un cliente, RN24 (ck_reserva_evento_oficial)');
+
+  INSERT INTO reserva (id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, evento_oficial)
+  VALUES (1, '2027-05-09 18:00:00', '2027-05-09 22:00:00', 0, TRUE);
+  CALL anotar_caso('R38', 'Evento oficial sin el nombre de la actividad, RN24 (ck_reserva_evento_oficial)');
 
   ROLLBACK;
 END //

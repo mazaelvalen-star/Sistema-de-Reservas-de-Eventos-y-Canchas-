@@ -1,8 +1,11 @@
 -- =====================================================================
 --  Sistema de reservas del Complejo ATEP · Grupo N.º 5
---  01_esquema.sql — crea la base de datos y las 15 tablas del DER v7
+--  01_esquema.sql — crea la base de datos y las 15 tablas del DER v8
 --
---  Fuente: "DER Complejo ATEP", versión 7 (25/11/2026) del grupo.
+--  Fuente: "DER Complejo ATEP", versión 8 (29/11/2026) del grupo.
+--  La v8 suma las respuestas del complejo del 29/11/2026: cada ESPACIO tiene
+--  su seña mínima (RN15), y las actividades del gremio se anotan como evento
+--  oficial, sin cliente (RN24): reserva.sin_cargo pasa a evento_oficial.
 --  La v7 vuelve a poner el acceso al sistema: el 25/11/2026 la cátedra pidió
 --  que cada persona que lo usa entre con su usuario y su clave, para saber
 --  quién registró cada cosa (RN25). Por eso vuelven EMPLEADO, USUARIO,
@@ -144,10 +147,16 @@ CREATE TABLE espacio (
   descripcion  VARCHAR(300)  NULL,                    -- servicios incluidos
   capacidad    INT           NOT NULL,
   habilitado   BOOLEAN       NOT NULL DEFAULT TRUE,   -- baja lógica: FALSE = no se puede reservar
+  senia_minima DECIMAL(12,2) NULL,                    -- RN15: lo mínimo que hay que dejar de seña para reservarlo
   CONSTRAINT pk_espacio            PRIMARY KEY (id_espacio),
   CONSTRAINT uq_espacio_nombre     UNIQUE (nombre),
   CONSTRAINT ck_espacio_tipo       CHECK (tipo IN ('Salon', 'Quincho', 'Cantina', 'Cancha')),
-  CONSTRAINT ck_espacio_capacidad  CHECK (capacidad > 0)
+  CONSTRAINT ck_espacio_capacidad  CHECK (capacidad > 0),
+  -- RN15 (29/11/2026): la seña mínima depende del espacio. RN20: las canchas no llevan seña, así
+  -- que no tienen; los demás espacios la tienen siempre (RN06: no se reserva sin seña).
+  -- El IS NOT NULL hace falta: un CHECK que da NULL (desconocido) no rechaza la fila.
+  CONSTRAINT ck_espacio_senia      CHECK ((tipo = 'Cancha' AND senia_minima IS NULL)
+                                       OR (tipo <> 'Cancha' AND senia_minima IS NOT NULL AND senia_minima > 0))
 );
 
 -- S3 (confirmado): hay un precio por espacio y condición, que no cambia por día ni por
@@ -214,7 +223,7 @@ CREATE TABLE turno_fijo (
 -- ---------------------------------------------------------------------
 CREATE TABLE reserva (
   id_reserva           INT            NOT NULL AUTO_INCREMENT,
-  id_cliente           INT            NOT NULL,   -- el titular de la reserva
+  id_cliente           INT            NULL,       -- el titular; NULL en un evento oficial del gremio (RN24)
   id_usuario_registro  INT            NOT NULL,   -- RN25: el empleado que la registró
   id_turno_fijo        INT            NULL,       -- RN22: la semana de un turno fijo; NULL en las demás
   fecha_hora_inicio    DATETIME       NOT NULL,   -- S2: horario con inicio y fin. Fecha y hora juntas,
@@ -224,7 +233,7 @@ CREATE TABLE reserva (
   cantidad_invitados   INT            NULL,       -- RN16: se informa al dejar la seña
   detalle_armado       VARCHAR(500)   NULL,       -- RN16: cómo quiere las mesas
   monto_total          DECIMAL(12,2)  NOT NULL,   -- RN07; sigue la tarifa hasta pagarse del todo (RN21)
-  sin_cargo            BOOLEAN        NOT NULL DEFAULT FALSE,   -- RN24: actividad del gremio u otra cortesía
+  evento_oficial       BOOLEAN        NOT NULL DEFAULT FALSE,   -- RN24: actividad del gremio, sin cliente y sin cargo
   estado               VARCHAR(20)    NOT NULL DEFAULT 'Pendiente',
   fecha_registro       DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_reserva             PRIMARY KEY (id_reserva),
@@ -237,8 +246,11 @@ CREATE TABLE reserva (
   CONSTRAINT ck_reserva_decoracion  CHECK (ingreso_decoracion IS NULL OR ingreso_decoracion <= fecha_hora_inicio),
   CONSTRAINT ck_reserva_invitados   CHECK (cantidad_invitados IS NULL OR cantidad_invitados > 0),
   CONSTRAINT ck_reserva_monto       CHECK (monto_total >= 0),
-  -- RN24: una reserva sin cargo no se cobra.
-  CONSTRAINT ck_reserva_sin_cargo   CHECK (sin_cargo = FALSE OR monto_total = 0),
+  -- RN24 (29/11/2026): una actividad del gremio se anota como evento oficial: no tiene cliente,
+  -- no se cobra y lleva el nombre de la actividad en tipo_evento. Las demás reservas tienen cliente.
+  CONSTRAINT ck_reserva_evento_oficial CHECK ((evento_oficial = FALSE AND id_cliente IS NOT NULL)
+                                           OR (evento_oficial = TRUE AND id_cliente IS NULL
+                                               AND monto_total = 0 AND tipo_evento IS NOT NULL)),
   -- RN05 (Pendiente → Confirmada), RN10 (Cancelada) y C12 (Vencida).
   -- Solo una reserva confirmada ocupa el espacio (RN06).
   CONSTRAINT ck_reserva_estado      CHECK (estado IN ('Pendiente', 'Confirmada', 'Cancelada', 'Vencida'))

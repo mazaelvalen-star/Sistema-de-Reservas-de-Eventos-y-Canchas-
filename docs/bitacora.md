@@ -236,3 +236,46 @@ y las pruebas automáticas (A1).
 
 - Correr MAN-03 con la API real.
 - La comunicación por WhatsApp (A2).
+
+## Últimas respuestas del complejo y primera corrida real · 29/11/2026
+
+**Objetivo.** Aplicar las respuestas de Emiliano Lopez del 29/11/2026 y probar todo con los paquetes de
+NuGet de verdad, antes de la entrega del 30/11/2026.
+
+**Respuestas** (Emiliano Lopez, desde el complejo)
+
+- La seña mínima no es la misma para todos los espacios: depende del valor del espacio (RN15, era C15).
+- Lo pagado no se devuelve: lo único que queda es pasar la reserva a otra fecha (RN09, era C13).
+- Las actividades del gremio se anotan como evento oficial (RN24, era C14).
+- Si se da un turno fijo, no tiene que haber ninguna semana ya reservada (RN22, era C17).
+- La atención por WhatsApp sigue en pie (A2).
+
+**Hecho** (Matías Amarilla)
+
+- DER v8: ESPACIO suma `senia_minima`; en RESERVA, `sin_cargo` pasa a `evento_oficial` e
+  `id_cliente` puede quedar nula.
+- La seña mínima de una reserva es la de sus espacios (`CalculoDeSenia`); se carga en la pantalla
+  Espacios. Reemplaza a `Reglas:SeniaMinima`.
+- Eventos oficiales: sin cliente, sin cargo, sin seña y con el nombre de la actividad. En la nueva
+  reserva, con la casilla «Evento oficial del gremio».
+- Al cancelar una reserva con pagos, la pantalla avisa que no se devuelve y ofrece «Pasar a otra fecha».
+- MySqlConnector 2.6.2: la 2.4.0 que traía Pomelo tenía una vulnerabilidad conocida.
+- «Mi cuenta» ya no pide los permisos cuando el perfil no puede verlos (daba un 403 en la consola).
+- Se sacó `extras/` (el MER de Workbench de antes del DER v7) y git ignora los `.patch`.
+- Primera corrida con los paquetes reales: 169 de 169 casos automáticos (8 nuevos), 34 de 34
+  restricciones (5 nuevas) y MAN-03 con un navegador automático contra la API real.
+
+**Decisiones**
+
+- Cada espacio tiene un monto de seña mínima, que la administración fija según su valor. Si una
+  reserva junta varios espacios con seña, se suman (C19, nuevo).
+- La API ya permitía cambiar la fecha de una reserva sin tocar sus pagos, así que «pasar a otra fecha»
+  es la modificación de siempre; lo nuevo es que la pantalla la ofrece antes de cancelar.
+- WhatsApp: la atención sigue, pero el grupo decidió dejar el asistente del entregable 5 para una
+  versión futura.
+
+**Quedó pendiente**
+
+- Preguntar las señas reales de cada quincho y de la cantina, y si se suman (C19).
+- Unir las ramas del TP2, TP3 y TP4 (`tp2-metodologia-strategy`, `tp3-refactor-code-review` y
+  `tp4-suite-pruebas`): `docs/TP2` ya enlaza el código del patrón Strategy, que solo está en ellas.

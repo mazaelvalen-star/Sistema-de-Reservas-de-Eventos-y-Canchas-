@@ -206,6 +206,10 @@ Entre ellas se encontrarán:
 
 ### 💬 5. Funcionalidad de Comunicación
 
+> **Estado (29/11/2026).** La atención por WhatsApp sigue en pie (lo confirmó el complejo), pero el grupo
+> decidió dejar esta funcionalidad para una versión futura: por ahora la atención la hace una persona y
+> carga las reservas en el sistema. Ver A2 en [`docs/supuestos.md`](docs/supuestos.md#confirmados).
+
 Se presentará la funcionalidad desarrollada para facilitar la comunicación con los clientes mediante WhatsApp.
 
 Esta funcionalidad estará orientada a:
@@ -463,6 +467,10 @@ Por ejemplo, si un cliente solicita un salón que ya está reservado para determ
 
 ### 💬 6. Módulo de Comunicación y Atención
 
+> **Estado (29/11/2026).** La atención por WhatsApp sigue en pie (lo confirmó el complejo), pero el grupo
+> decidió dejar esta funcionalidad para una versión futura: por ahora la atención la hace una persona y
+> carga las reservas en el sistema. Ver A2 en [`docs/supuestos.md`](docs/supuestos.md#confirmados).
+
 Este módulo estará destinado a facilitar la comunicación entre los clientes y el complejo mediante **WhatsApp**.
 
 Permitirá brindar respuestas automáticas para determinadas consultas frecuentes, como:
@@ -556,7 +564,7 @@ El cronograma es estimativo y podrá ajustarse de acuerdo con el avance del proy
 |  **5** | Desarrollo del módulo de espacios y tarifas               |      Semana 5     |
 |  **6** | Desarrollo del módulo de reservas                         |      Semana 6     |
 |  **7** | Implementación del calendario y control de disponibilidad |      Semana 7     |
-|  **8** | Implementación de la comunicación mediante WhatsApp       |      Semana 8     |
+|  **8** | Implementación de la comunicación mediante WhatsApp (pasó a una versión futura, A2) |      Semana 8     |
 |  **9** | Integración de los módulos del sistema                    |      Semana 9     |
 | **10** | Pruebas, detección de errores y correcciones              |     Semana 10     |
 | **11** | Documentación y revisión final del proyecto               |     Semana 11     |

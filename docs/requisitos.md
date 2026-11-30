@@ -12,7 +12,7 @@ prueba.
 
 | ID | El sistema permite | Reglas | Dónde | Pruebas | Estado |
 | --- | --- | --- | --- | --- | --- |
-| RF01 | Administrar los espacios: registrarlos, consultarlos, modificarlos y darlos de baja. | — | `/api/espacios` | ESP-01 a ESP-10, RES-16 | Hecho, Sprint 1 |
+| RF01 | Administrar los espacios: registrarlos, consultarlos, modificarlos y darlos de baja. Cada espacio tiene su seña mínima, salvo las canchas. | RN15, RN20 | `/api/espacios` | ESP-01 a ESP-14, RES-16 | Hecho, Sprint 1 (seña mínima: 29/11/2026) |
 | RF02 | Consultar qué espacios están libres en un horario. | RN01, RN06, RN17, RN22 | `GET /api/espacios/disponibles` | ESP-03, RES-03, RES-07, RES-17, TUR-03, TUR-11 | Hecho, Sprint 1 |
 | RF03 | Registrar clientes con su domicilio y su condición de afiliado. | RN08 | `POST /api/clientes` | CLI-04 a CLI-08 | Hecho, Sprint 2 |
 | RF04 | Consultar los clientes y buscarlos por DNI o por nombre. | — | `GET /api/clientes` | CLI-01 a CLI-03 | Hecho, Sprint 2 |
@@ -20,12 +20,12 @@ prueba.
 | RF06 | Eliminar un cliente que no tiene reservas. | RN11 | `DELETE /api/clientes/{id}` | CLI-11 a CLI-13 | Hecho, Sprint 2 |
 | RF07 | Consultar la lista de precios vigentes. | — | `GET /api/tarifas` y `GET /api/espacios/{id}/tarifas` | TAR-01 a TAR-03, TAR-20, SES-08 | Hecho, Sprint 2 |
 | RF08 | Definir, cambiar y quitar la tarifa de un espacio para afiliados y para no afiliados. El precio anterior queda en el historial. Al cambiarla, se actualizan las reservas que no están pagadas del todo. | RN07, RN12, RN21, RN27 | `PUT` y `DELETE /api/espacios/{id}/tarifas/{condicion}` | TAR-04, TAR-06 a TAR-10, TAR-12 a TAR-17, TAR-19, SES-09, USU-12, USU-14 | Hecho, Sprint 2; historial, Sprint 3 |
-| RF09 | Registrar una reserva de uno o varios espacios para un cliente. Las actividades del gremio se registran sin cargo. | RN01, RN03, RN05, RN06, RN07, RN08, RN16, RN17, RN20, RN23, RN24 | `POST /api/reservas` | RES-01 a RES-16, RES-26, RES-28, RES-29 | Hecho, Sprint 1 |
+| RF09 | Registrar una reserva de uno o varios espacios para un cliente. Las actividades del gremio se registran como evento oficial: sin cliente y sin cargo. | RN01, RN03, RN05, RN06, RN07, RN08, RN15, RN16, RN17, RN20, RN23, RN24 | `POST /api/reservas` | RES-01 a RES-16, RES-26, RES-28 a RES-33 | Hecho, Sprint 1 |
 | RF10 | Rechazar una reserva superpuesta y proponer espacios libres del mismo tipo. | RN01, RN06 | Respuesta 409 de `POST /api/reservas`, de `PUT /api/reservas/{id}` y del pago que completa la seña | RES-05, RES-22, RES-29, PAG-12, TUR-04, SIM-01 | Hecho, Sprint 1 |
 | RF11 | Consultar el calendario de reservas, con filtros por fecha, espacio, cliente, estado y turno fijo. | — | `GET /api/reservas` | RES-18 a RES-20, TUR-02 | Hecho, Sprint 1 |
 | RF12 | Consultar una reserva con sus espacios, sus pagos, la seña mínima que le corresponde y el saldo. | RN15, RN20, RN24 | `GET /api/reservas/{id}` | RES-25, CAN-02, TAR-06, TAR-07, TUR-12 | Hecho, Sprint 1 |
-| RF13 | Modificar el horario y los datos del evento de una reserva. Si no está pagada del todo, el monto se recalcula. | RN01, RN03, RN07, RN17, RN21, RN23 | `PUT /api/reservas/{id}` | RES-21 a RES-24, RES-27, CAN-04 | Hecho, Sprint 1 |
-| RF14 | Cancelar una reserva sin eliminarla. Quien cancela pierde la seña. | RN09, RN10 | `DELETE /api/reservas/{id}` | CAN-01 a CAN-08, TUR-08 | Hecho, Sprint 1 |
+| RF13 | Modificar el horario y los datos del evento de una reserva, o pasarla a otra fecha sin perder lo pagado. Si no está pagada del todo, el monto se recalcula. | RN01, RN03, RN07, RN09, RN17, RN21, RN23 | `PUT /api/reservas/{id}` | RES-21 a RES-24, RES-27, CAN-04 | Hecho, Sprint 1 |
+| RF14 | Cancelar una reserva sin eliminarla. Quien cancela pierde lo pagado; si ya pagó algo, la pantalla ofrece primero pasarla a otra fecha. | RN09, RN10 | `DELETE /api/reservas/{id}` | CAN-01 a CAN-08, TUR-08 | Hecho, Sprint 1 |
 | RF15 | Vencer las reservas pendientes que no registran la seña a tiempo. Como no ocupan la fecha, no liberan nada: es para que no se acumulen. | RN06, C12 | Automático, antes de cada operación | MAN-01 | Hecho, Sprint 1 |
 | RF16 | Registrar un pago con uno o varios medios de pago. | RN05, RN15 | `POST /api/reservas/{id}/pagos` | PAG-01 a PAG-13, CAN-05, CAN-08, MED-06, MED-08, TUR-09 | Hecho, Sprint 1 |
 | RF17 | Confirmar la reserva cuando lo pagado alcanza la seña mínima, si el horario sigue libre. | RN01, RN05, RN06, RN15 | El mismo pedido de RF16 | PAG-01, PAG-02, PAG-11 a PAG-13, CAN-08 | Hecho, Sprint 1 |
@@ -68,7 +68,10 @@ sistema entre con su usuario y su clave (RN25), y los dos volvieron. Los código
 
 ## Fuera de esta versión
 
-- Comunicación por WhatsApp: ver A2 en [supuestos.md](supuestos.md).
+- Comunicación por WhatsApp (entregable 5 del README): la atención por WhatsApp sigue en pie, pero el
+  grupo decidió el 29/11/2026 dejar su funcionalidad para una versión futura (A2 en
+  [supuestos.md](supuestos.md#confirmados)). Mientras tanto, la atención la hace una persona y carga
+  las reservas en el sistema.
 - Pagos en línea, facturación electrónica y aplicación móvil: son las limitaciones que ya declara el
   README principal.
 - Pasar al sistema las reservas anotadas en el complejo: son solo las que vienen (C5), y se cargan con

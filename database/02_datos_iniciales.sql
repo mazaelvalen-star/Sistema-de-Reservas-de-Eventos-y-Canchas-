@@ -74,14 +74,17 @@ INSERT INTO usuario (id_usuario, id_empleado, id_perfil, nombre_usuario, clave_h
 -- ---------------------------------------------------------------------
 --  Espacios  [PRUEBA: Emiliano confirma nombres, capacidades y servicios]
 -- ---------------------------------------------------------------------
-INSERT INTO espacio (id_espacio, nombre, tipo, descripcion, capacidad, habilitado) VALUES
-  (1, 'Salón principal',   'Salon',   'Salón de eventos con cocina y baños', 200, TRUE),
-  (2, 'Quincho 1',         'Quincho', 'Quincho con parrilla',                 50, TRUE),
-  (3, 'Quincho 2',         'Quincho', 'Quincho con parrilla',                 50, TRUE),
-  (4, 'Cantina',           'Cantina', NULL,                                   80, TRUE),
-  (5, 'Cancha de fútbol',  'Cancha',  NULL,                                   30, TRUE),
-  (6, 'Cancha de básquet', 'Cancha',  NULL,                                   30, TRUE),
-  (7, 'Cancha de pádel',   'Cancha',  NULL,                                    8, TRUE);
+-- RN15 (29/11/2026): cada espacio tiene su seña mínima, según su valor. La del salón,
+-- $50.000, es la de la entrevista (C19); las de los quinchos y la cantina son de prueba.
+-- Las canchas no llevan seña (RN20).
+INSERT INTO espacio (id_espacio, nombre, tipo, descripcion, capacidad, habilitado, senia_minima) VALUES
+  (1, 'Salón principal',   'Salon',   'Salón de eventos con cocina y baños', 200, TRUE, 50000.00),
+  (2, 'Quincho 1',         'Quincho', 'Quincho con parrilla',                 50, TRUE, 20000.00),   -- [PRUEBA]
+  (3, 'Quincho 2',         'Quincho', 'Quincho con parrilla',                 50, TRUE, 20000.00),   -- [PRUEBA]
+  (4, 'Cantina',           'Cantina', NULL,                                   80, TRUE, 25000.00),   -- [PRUEBA]
+  (5, 'Cancha de fútbol',  'Cancha',  NULL,                                   30, TRUE, NULL),
+  (6, 'Cancha de básquet', 'Cancha',  NULL,                                   30, TRUE, NULL),
+  (7, 'Cancha de pádel',   'Cancha',  NULL,                                    8, TRUE, NULL);
 
 -- ---------------------------------------------------------------------
 --  Tarifas vigentes: una por espacio y condición (S3). En las canchas, por
