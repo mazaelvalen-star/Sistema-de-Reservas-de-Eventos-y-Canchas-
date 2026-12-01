@@ -1,0 +1,109 @@
+name: CI - Sistema de Reservas ATEP
+
+on:
+  push:
+    branches:
+      - main
+      - tp5-automatizacion
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+jobs:
+  compilar-y-probar:
+
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0.36
+
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: atep_reservas
+
+        ports:
+          - 3306:3306
+
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Instalar cliente MySQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y default-mysql-client
+
+      - name: Crear estructura de base de datos
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root -proot < database/01_esquema.sql
+
+      - name: Cargar datos iniciales
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root -proot < database/02_datos_iniciales.sql
+
+      - name: Restaurar dependencias de la API
+        run: |
+          dotnet restore src/AtepReservas.Api/AtepReservas.Api.csproj
+
+      - name: Restaurar dependencias de las pruebas
+        run: |
+          dotnet restore tests/PruebasApi/PruebasApi.csproj
+
+      - name: Compilar API
+        run: |
+          dotnet build src/AtepReservas.Api/AtepReservas.Api.csproj --configuration Release --no-restore
+
+      - name: Compilar pruebas
+        run: |
+          dotnet build tests/PruebasApi/PruebasApi.csproj --configuration Release --no-restore
+
+      - name: Iniciar API y ejecutar pruebas
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://127.0.0.1:5080
+          ConnectionStrings__AtepReservas: "Server=127.0.0.1;Port=3306;Database=atep_reservas;User=root;Password=root;"
+
+        run: |
+
+          dotnet run --project src/AtepReservas.Api/AtepReservas.Api.csproj --configuration Release --no-build > api.log 2>&1 &
+
+          API_PID=$!
+
+          for i in {1..30}; do
+
+            if curl --silent --fail http://127.0.0.1:5080/swagger/index.html > /dev/null; then
+              echo "API iniciada correctamente"
+              break
+            fi
+
+            if ! kill -0 "$API_PID" 2>/dev/null; then
+              cat api.log
+              exit 1
+            fi
+
+            sleep 2
+          done
+
+          if ! curl --silent --fail http://127.0.0.1:5080/swagger/index.html > /dev/null; then
+            cat api.log
+            echo "La API no pudo iniciarse"
+            exit 1
+          fi
+
+          dotnet run --project tests/PruebasApi/PruebasApi.csproj --configuration Release --no-build -- http://127.0.0.1:5080
