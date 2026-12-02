@@ -1,9 +1,9 @@
 -- =====================================================================
 --  restricciones.sql — pruebas de las restricciones de la base (MAN-02)
 --
---  Intenta guardar o borrar 34 cosas que la base NO debe permitir y
---  muestra una tabla con el resultado de cada intento. La prueba sale
---  bien si los 34 casos dicen "OK: rechazado".
+--  Intenta guardar, cambiar o borrar 57 cosas que la base NO debe
+--  permitir y muestra una tabla con el resultado de cada intento. La
+--  prueba sale bien si los 57 casos dicen "OK: rechazado".
 --
 --  Cómo correrlo, con la base recién creada:
 --    Workbench:  File > Open SQL Script, y el rayo.
@@ -45,27 +45,31 @@ BEGIN
   -- Cuando una sentencia da error, se guarda su número en @error y se sigue con la siguiente.
   DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
     GET DIAGNOSTICS CONDITION 1 @error = MYSQL_ERRNO;
+  -- Un valor que no está en un ENUM da el error 1265, que MySQL clasifica como advertencia
+  -- (SQLSTATE 01000) aunque frene la sentencia: SQLEXCEPTION no lo atrapa.
+  DECLARE CONTINUE HANDLER FOR 1265
+    GET DIAGNOSTICS CONDITION 1 @error = MYSQL_ERRNO;
 
   START TRANSACTION;
 
-  -- Un domicilio válido, para que los casos de cliente fallen solo por lo que se quiere probar.
-  INSERT INTO domicilio (calle, numero, localidad) VALUES ('Calle de prueba', '1', 'Tucuman');
-  SET @dom = LAST_INSERT_ID();
+  -- Los casos de cliente usan datos válidos salvo el que se quiere probar: un teléfono de solo
+  -- números y el usuario 1 como responsable del alta (DER v9).
   SET @error = NULL;
 
-  INSERT INTO cliente (id_domicilio, dni, nombre, apellido, telefono) VALUES (@dom, '30111222', 'X', 'Y', '1');
+  INSERT INTO cliente (dni, nombre, apellido, telefono, id_usuario_alta) VALUES ('30111222', 'X', 'Y', '3815550000', 1);
   CALL anotar_caso('R01', 'DNI repetido (uq_cliente_dni)');
 
-  INSERT INTO cliente (id_domicilio, dni, nombre, apellido, telefono) VALUES (1, '40111222', 'X', 'Y', '1');
-  CALL anotar_caso('R02', 'El domicilio de otro cliente, S6 (uq_cliente_domicilio)');
+  -- DER v9: la clave foránea del domicilio pasó al domicilio (id_cliente o id_empleado).
+  INSERT INTO domicilio (tipo_titular, id_cliente, calle, numero, localidad) VALUES ('Cliente', 1, 'Otra calle', '1', 'Tucuman');
+  CALL anotar_caso('R02', 'Un segundo domicilio para el mismo cliente, S6 (uq_domicilio_cliente)');
 
-  INSERT INTO cliente (id_domicilio, dni, nombre, apellido, telefono) VALUES (999, '40111222', 'X', 'Y', '1');
-  CALL anotar_caso('R03', 'Un domicilio que no existe (fk_cliente_domicilio)');
+  INSERT INTO domicilio (tipo_titular, id_cliente, calle, numero, localidad) VALUES ('Cliente', 999, 'Otra calle', '1', 'Tucuman');
+  CALL anotar_caso('R03', 'El domicilio de un cliente que no existe (fk_domicilio_cliente)');
 
-  INSERT INTO cliente (id_domicilio, dni, nombre, apellido, telefono, es_afiliado) VALUES (@dom, '40111222', 'X', 'Y', '1', TRUE);
+  INSERT INTO cliente (dni, nombre, apellido, telefono, es_afiliado, id_usuario_alta) VALUES ('40111222', 'X', 'Y', '3815550000', TRUE, 1);
   CALL anotar_caso('R04', 'Afiliado sin número de afiliado, RN08 (ck_cliente_afiliado)');
 
-  INSERT INTO cliente (id_domicilio, dni, nombre, apellido, telefono) VALUES (@dom, '12AB34', 'X', 'Y', '1');
+  INSERT INTO cliente (dni, nombre, apellido, telefono, id_usuario_alta) VALUES ('12AB34', 'X', 'Y', '3815550000', 1);
   CALL anotar_caso('R05', 'DNI con letras (ck_cliente_dni)');
 
   -- R06, R07 y R08 probaban perfiles, permisos y usuarios del DER v4, que se quitaron en la v5.
@@ -76,7 +80,8 @@ BEGIN
   VALUES (1, 1, 'Afiliado', 1000, '2026-11-01');
   CALL anotar_caso('R09', 'Segunda tarifa vigente del mismo espacio y condición, RN27 (uq_tarifa_vigente)');
 
-  INSERT INTO espacio (nombre, tipo, capacidad) VALUES ('Salon principal', 'Salon', 10);
+  -- Con su seña mínima: si no, la frenaría ck_espacio_senia antes de llegar al UNIQUE.
+  INSERT INTO espacio (nombre, tipo, capacidad, senia_minima) VALUES ('Salon principal', 'Salon', 10, 1000);
   CALL anotar_caso('R10', 'Nombre de espacio repetido, aunque no lleve tilde (uq_espacio_nombre)');
 
   INSERT INTO espacio (nombre, tipo, capacidad) VALUES ('Pileta', 'Pileta', 10);
@@ -100,7 +105,7 @@ BEGIN
   CALL anotar_caso('R16', 'Detalle de pago con un medio que no existe (fk_dp_tipo_pago)');
 
   DELETE FROM cliente WHERE id_cliente = 1;
-  CALL anotar_caso('R17', 'Borrar un cliente que tiene reservas, RN11 (fk_reserva_cliente)');
+  CALL anotar_caso('R17', 'Borrar un cliente: se da de baja, RN11 (fk_reserva_cliente)');
 
   DELETE FROM reserva WHERE id_reserva = 1;
   CALL anotar_caso('R18', 'Borrar una reserva que tiene pagos (fk_pago_reserva)');
@@ -137,8 +142,7 @@ BEGIN
   CALL anotar_caso('R24', 'Evento oficial con monto, RN24 (ck_reserva_evento_oficial)');
 
   -- Un empleado válido sin usuario, para los casos de usuarios (DER v7).
-  INSERT INTO domicilio (calle, numero, localidad) VALUES ('Otra calle de prueba', '2', 'Tucuman');
-  INSERT INTO empleado (id_domicilio, dni, nombre, apellido, cargo) VALUES (LAST_INSERT_ID(), '29000111', 'X', 'Y', 'Prueba');
+  INSERT INTO empleado (dni, nombre, apellido, cargo) VALUES ('29000111', 'X', 'Y', 'Prueba');
   SET @emp = LAST_INSERT_ID();
   SET @error = NULL;
 
@@ -164,7 +168,7 @@ BEGIN
   VALUES (1, 1, 'Afiliado', 1000, '2026-10-01', '2026-09-01');
   CALL anotar_caso('R31', 'Tarifa que termina antes de empezar, RN27 (ck_tarifa_vigencia)');
 
-  INSERT INTO empleado (id_domicilio, dni, nombre, apellido, cargo) VALUES (@dom, '28444555', 'X', 'Y', 'Prueba');
+  INSERT INTO empleado (dni, nombre, apellido, cargo) VALUES ('28444555', 'X', 'Y', 'Prueba');
   CALL anotar_caso('R32', 'DNI de empleado repetido (uq_empleado_dni)');
 
   INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total)
@@ -189,6 +193,91 @@ BEGIN
   INSERT INTO reserva (id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, evento_oficial)
   VALUES (1, '2027-05-09 18:00:00', '2027-05-09 22:00:00', 0, TRUE);
   CALL anotar_caso('R38', 'Evento oficial sin el nombre de la actividad, RN24 (ck_reserva_evento_oficial)');
+
+  -- DER v9 (correcciones de la cátedra del 01/12/2026).
+  -- Domicilio: el campo enumerado dice de quién es, y tiene que coincidir con el id cargado.
+  INSERT INTO domicilio (tipo_titular, id_empleado, calle, numero, localidad) VALUES ('Cliente', @emp, 'Otra calle', '1', 'Tucuman');
+  CALL anotar_caso('R39', 'Domicilio de tipo Cliente con el id de un empleado (ck_domicilio_titular)');
+
+  INSERT INTO domicilio (tipo_titular, id_cliente, id_empleado, calle, numero, localidad) VALUES ('Empleado', 2, @emp, 'Otra calle', '1', 'Tucuman');
+  CALL anotar_caso('R40', 'Domicilio de un cliente y de un empleado a la vez (ck_domicilio_titular)');
+
+  INSERT INTO domicilio (tipo_titular, id_empleado, calle, numero, localidad) VALUES ('Proveedor', @emp, 'Otra calle', '1', 'Tucuman');
+  CALL anotar_caso('R41', 'Tipo de titular que no está en el enumerado');
+
+  INSERT INTO domicilio (tipo_titular, id_empleado, calle, numero, localidad) VALUES ('Empleado', @emp, 'Otra calle', 'mil', 'Tucuman');
+  CALL anotar_caso('R42', 'Número de puerta con letras (ck_domicilio_numero)');
+
+  -- Campos numéricos y de letras.
+  INSERT INTO cliente (dni, nombre, apellido, telefono, id_usuario_alta) VALUES ('40111222', 'X', 'Y', '381-555-abc', 1);
+  CALL anotar_caso('R43', 'Teléfono de cliente con letras y guiones (ck_cliente_telefono)');
+
+  INSERT INTO cliente (dni, nombre, apellido, telefono, id_usuario_alta) VALUES ('40111222', 'Juan2', 'Y', '3815550000', 1);
+  CALL anotar_caso('R44', 'Nombre de cliente con números (ck_cliente_nombre)');
+
+  INSERT INTO empleado (dni, nombre, apellido, telefono, cargo) VALUES ('29000222', 'X', 'Y', '381 555 0000', 'Prueba');
+  CALL anotar_caso('R45', 'Teléfono de empleado con espacios (ck_empleado_telefono)');
+
+  INSERT INTO empleado (dni, nombre, apellido, email, cargo) VALUES ('29000222', 'X', 'Y', 'x.ejemplo.com', 'Prueba');
+  CALL anotar_caso('R46', 'Email de empleado sin arroba (ck_empleado_email)');
+
+  INSERT INTO usuario (id_empleado, id_perfil, nombre_usuario, clave_hash) VALUES (@emp, 2, 'mi usuario', 'x');
+  CALL anotar_caso('R47', 'Nombre de usuario con espacios (ck_usuario_nombre)');
+
+  -- Armado del salón (RN28) y decoración (RN17).
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, cantidad_mesas, sillas_por_mesa)
+  VALUES (1, 1, '2027-05-10 20:00:00', '2027-05-10 23:00:00', 1000, 5, 13);
+  CALL anotar_caso('R48', 'Trece sillas por mesa, RN28 (ck_reserva_sillas)');
+
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, cantidad_mesas)
+  VALUES (1, 1, '2027-05-10 20:00:00', '2027-05-10 23:00:00', 1000, 5);
+  CALL anotar_caso('R49', 'Mesas sin decir cuántas sillas llevan (ck_reserva_armado)');
+
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, lleva_decoracion)
+  VALUES (1, 1, '2027-05-10 20:00:00', '2027-05-10 23:00:00', 1000, TRUE);
+  CALL anotar_caso('R50', 'Decoración sin hora de ingreso, RN17 (ck_reserva_lleva_decoracion)');
+
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total, ingreso_decoracion)
+  VALUES (1, 1, '2027-05-10 20:00:00', '2027-05-10 23:00:00', 1000, '2027-05-10 15:00:00');
+  CALL anotar_caso('R51', 'Hora de ingreso sin decoración, RN17 (ck_reserva_lleva_decoracion)');
+
+  -- Pagos (RN32): el ticket no se repite, y un pago no se modifica ni se borra.
+  INSERT INTO pago (id_reserva, id_usuario_registro, nro_ticket, concepto) VALUES (1, 1, '0001-00001234', 'Saldo');
+  CALL anotar_caso('R52', 'Ticket ya usado en otro pago, RN32 (uq_pago_ticket)');
+
+  INSERT INTO pago (id_reserva, id_usuario_registro, nro_ticket, concepto) VALUES (1, 1, 'A-55', 'Saldo');
+  CALL anotar_caso('R53', 'Ticket con letras (ck_pago_ticket)');
+
+  UPDATE pago SET concepto = 'Saldo' WHERE id_pago = 1;
+  CALL anotar_caso('R54', 'Modificar un pago registrado, RN32 (trg_pago_sin_modificar)');
+
+  DELETE FROM pago WHERE id_pago = 1;
+  CALL anotar_caso('R55', 'Borrar un pago registrado, RN32 (trg_pago_sin_borrar)');
+
+  UPDATE detalle_pago SET monto = 1 WHERE id_detalle_pago = 1;
+  CALL anotar_caso('R56', 'Cambiar el monto de un pago, RN32 (trg_detalle_pago_sin_modificar)');
+
+  -- Historial de cambios (RN31): solo crece.
+  UPDATE historial_cambio SET id_usuario = 1 WHERE id_historial = 1;
+  CALL anotar_caso('R57', 'Cambiar quién hizo algo en el historial, RN31 (trg_historial_sin_modificar)');
+
+  DELETE FROM historial_cambio WHERE id_historial = 1;
+  CALL anotar_caso('R58', 'Borrar una fila del historial, RN31 (trg_historial_sin_borrar)');
+
+  INSERT INTO recuperacion_clave (id_usuario, codigo_hash, vence, intentos) VALUES (1, 'x', '2099-01-01 00:00:00', 6);
+  CALL anotar_caso('R59', 'Código de recuperación con más de 5 intentos, RN29 (ck_recuperacion_intentos)');
+
+  -- Cliente dado de baja (RN11). Va al final, porque deja de baja al cliente 2.
+  UPDATE cliente SET activo = FALSE WHERE id_cliente = 2;
+  SET @error = NULL;
+
+  INSERT INTO reserva (id_cliente, id_usuario_registro, fecha_hora_inicio, fecha_hora_fin, monto_total)
+  VALUES (2, 1, '2027-05-11 20:00:00', '2027-05-11 23:00:00', 1000);
+  CALL anotar_caso('R60', 'Reserva para un cliente dado de baja, RN11 (trg_reserva_cliente_activo)');
+
+  INSERT INTO turno_fijo (id_cliente, id_espacio, id_usuario_registro, primer_inicio, primer_fin)
+  VALUES (2, 6, 1, '2027-05-11 21:00:00', '2027-05-11 22:00:00');
+  CALL anotar_caso('R61', 'Turno fijo para un cliente dado de baja, RN11 (trg_turno_fijo_cliente_activo)');
 
   ROLLBACK;
 END //
