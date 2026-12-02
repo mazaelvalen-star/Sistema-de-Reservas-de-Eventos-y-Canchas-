@@ -1,4 +1,5 @@
 using System.Data;
+using AtepReservas.Api.Auditoria;
 using AtepReservas.Api.Data;
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Errors;
@@ -13,12 +14,14 @@ public class PagoService
     private readonly AtepDbContext _db;
     private readonly ReservaService _reservas;
     private readonly UsuarioActual _usuario;
+    private readonly RegistroDeCambios _registro;
 
-    public PagoService(AtepDbContext db, ReservaService reservas, UsuarioActual usuario)
+    public PagoService(AtepDbContext db, ReservaService reservas, UsuarioActual usuario, RegistroDeCambios registro)
     {
         _db = db;
         _reservas = reservas;
         _usuario = usuario;
+        _registro = registro;
     }
 
     public async Task<List<PagoDto>> ListarAsync(int idReserva)
@@ -41,6 +44,8 @@ public class PagoService
     /// Registra un pago (seña, a cuenta o saldo) con uno o varios medios de pago.
     /// RN05 y RN15: cuando lo pagado alcanza la seña mínima, la reserva pendiente pasa a confirmada,
     /// siempre que su horario siga libre (RN06).
+    /// RN32 (01/12/2026): un pago registrado no se modifica ni se borra (no hay cómo hacerlo, y la
+    /// base lo impide con triggers), y el número de ticket no se repite.
     /// Devuelve la reserva actualizada.
     /// </summary>
     public async Task<ReservaDetalleDto> RegistrarAsync(int idReserva, PagoCrearDto dto)
@@ -75,6 +80,17 @@ public class PagoService
                 $"El medio de pago {string.Join(", ", invalidos)} no existe o no está activo.",
                 StatusCodes.Status422UnprocessableEntity);
 
+        // RN32: un ticket es un solo pago. Si ya se usó, se avisa en cuál (el UNIQUE de la base lo
+        // frena igual si dos pagos con el mismo ticket llegan al mismo tiempo).
+        var ticket = string.IsNullOrWhiteSpace(dto.NroTicket) ? null : dto.NroTicket.Trim();
+        if (ticket is not null)
+        {
+            var conEseTicket = await _db.Pagos.Where(p => p.NroTicket == ticket).Select(p => (int?)p.IdReserva).FirstOrDefaultAsync();
+            if (conEseTicket is not null)
+                throw new ReglaNegocioException("RN32",
+                    $"El ticket {ticket} ya está registrado en un pago de la reserva {conEseTicket}: un ticket no se usa dos veces.");
+        }
+
         var totalDelPago = dto.Detalles.Sum(d => d.Monto);
         // Lo pagado hasta ahora: la suma de los detalles de todos los pagos de la reserva.
         // La suma la hace MySQL (SELECT SUM...), sin traer los pagos a memoria.
@@ -92,8 +108,8 @@ public class PagoService
         {
             IdReserva = idReserva,
             IdUsuarioRegistro = _usuario.Id,   // RN25: quién cobró
-            NroTicket = dto.NroTicket?.Trim(),
-            Concepto = dto.Concepto.Trim(),
+            NroTicket = ticket,
+            Concepto = Texto.Limpio(dto.Concepto),
             Fecha = DateTime.Now,
         };
         foreach (var detalle in dto.Detalles)
@@ -115,7 +131,10 @@ public class PagoService
             reserva.Estado = EstadoReserva.Confirmada;
         }
 
-        await _db.SaveChangesAsync();
+        // RN31: el pago, sus medios y, si la confirma, el cambio de estado de la reserva quedan en el
+        // historial de la reserva, a nombre de quien cobró.
+        using (_registro.ConMotivo($"Pago registrado: {pago.Concepto}"))
+            await _db.SaveChangesAsync();
         await transaccion.CommitAsync();
 
         return await _reservas.ObtenerAsync(idReserva);

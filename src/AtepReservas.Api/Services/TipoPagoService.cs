@@ -36,7 +36,7 @@ public class TipoPagoService
     {
         await ValidarNombreLibreAsync(dto.Nombre, idActual: null);
 
-        var tipo = new TipoPago { Nombre = dto.Nombre.Trim(), Activo = dto.Activo };
+        var tipo = new TipoPago { Nombre = Texto.Limpio(dto.Nombre), Activo = dto.Activo };
         _db.TiposPago.Add(tipo);
         await _db.SaveChangesAsync();
 
@@ -48,7 +48,7 @@ public class TipoPagoService
         var tipo = await BuscarAsync(id);
         await ValidarNombreLibreAsync(dto.Nombre, idActual: id);
 
-        tipo.Nombre = dto.Nombre.Trim();
+        tipo.Nombre = Texto.Limpio(dto.Nombre);
         tipo.Activo = dto.Activo;
         await _db.SaveChangesAsync();
 
@@ -76,7 +76,7 @@ public class TipoPagoService
 
     private async Task ValidarNombreLibreAsync(string nombre, int? idActual)
     {
-        var buscado = nombre.Trim();
+        var buscado = Texto.Limpio(nombre);
         var repetido = await _db.TiposPago.AnyAsync(t => t.Nombre == buscado && t.IdTipoPago != idActual);
         if (repetido)
             throw new ReglaNegocioException("DUPLICADO", $"Ya existe un medio de pago llamado «{buscado}».");

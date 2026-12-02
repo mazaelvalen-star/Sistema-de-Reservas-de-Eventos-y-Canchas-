@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using AtepReservas.Api.Auditoria;
+using AtepReservas.Api.Correo;
 using AtepReservas.Api.Data;
 using AtepReservas.Api.Errors;
 using AtepReservas.Api.Models;
@@ -16,8 +18,10 @@ using Microsoft.OpenApi;
 var builder = WebApplication.CreateBuilder(args);
 
 // 1) Base de datos. La cadena sale de appsettings.json o, mejor, de user-secrets (ver README).
+//    RN31: el DbContext anota cada cambio en el historial con RegistroDeCambios, uno por pedido.
 var cadena = builder.Configuration.GetConnectionString("AtepReservas")
     ?? throw new InvalidOperationException("Falta la cadena de conexión 'AtepReservas'.");
+builder.Services.AddScoped<RegistroDeCambios>();
 builder.Services.AddDbContext<AtepDbContext>(opciones =>
     // Se indica la versión de MySQL a mano para que la API arranque aunque la base esté apagada.
     opciones.UseMySql(cadena, new MySqlServerVersion(new Version(8, 0, 36))));
@@ -37,6 +41,7 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<UsuarioService>();
 builder.Services.AddScoped<EmpleadoService>();
 builder.Services.AddScoped<PerfilService>();
+builder.Services.AddScoped<HistorialService>();
 
 // 4) Inicio de sesión (RN25) y permisos por perfil (RN19).
 //    a) La clave con que se firman los tokens. No va en el repositorio (RNF04): se carga con
@@ -56,6 +61,18 @@ builder.Services.AddSingleton<GeneradorDeToken>();
 
 //    b) Las claves de los usuarios se guardan con el hash de ASP.NET Core (PBKDF2 con sal).
 builder.Services.AddSingleton<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();
+
+//    b2) RN30: bloqueo por claves incorrectas y RN29: códigos para recuperar la clave (sección "Seguridad").
+builder.Services.Configure<OpcionesSeguridad>(builder.Configuration.GetSection("Seguridad"));
+
+//    b3) RN29: el correo con el código. Con un servidor en la sección "Correo" se manda de verdad; si no,
+//        queda como archivo en la carpeta de prueba, para poder probarlo sin una cuenta (ver README).
+builder.Services.Configure<OpcionesCorreo>(builder.Configuration.GetSection("Correo"));
+var hayServidorDeCorreo = !string.IsNullOrWhiteSpace(builder.Configuration["Correo:Servidor"]);
+if (hayServidorDeCorreo)
+    builder.Services.AddSingleton<IEnviadorDeCorreo, EnviadorSmtp>();
+else
+    builder.Services.AddSingleton<IEnviadorDeCorreo, EnviadorACarpeta>();
 
 //    c) Quién hace cada pedido y qué puede hacer.
 builder.Services.AddHttpContextAccessor();
@@ -98,8 +115,11 @@ var origenesDelFront = builder.Configuration.GetSection("Front:Origenes").Get<st
 builder.Services.AddCors(o => o.AddPolicy("Front", p => p.WithOrigins(origenesDelFront).AllowAnyHeader().AllowAnyMethod()));
 
 // 6) Controllers. Los enums viajan como texto en el JSON: "Pendiente" en vez de 0.
+//    Los datos mal cargados (un texto donde va un número, por ejemplo) se responden con un mensaje en
+//    castellano por campo (Errors/ErroresDeDatos.cs).
 builder.Services.AddControllers()
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    .ConfigureApiBehaviorOptions(o => o.InvalidModelStateResponseFactory = ErroresDeDatos.Responder);
 
 // 7) Errores: las reglas de negocio que no se cumplen vuelven como JSON con el código de la regla.
 builder.Services.AddProblemDetails();
@@ -128,6 +148,9 @@ var app = builder.Build();
 
 if (claveInventada)
     app.Logger.LogWarning("Falta Jwt:Clave: se usa una clave inventada al arrancar. Las sesiones se pierden al reiniciar la API.");
+if (!hayServidorDeCorreo)
+    app.Logger.LogWarning("Falta Correo:Servidor: los correos para recuperar la clave no se mandan; quedan en la carpeta {Carpeta}.",
+        Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, app.Configuration["Correo:CarpetaDePrueba"] ?? "correos-de-prueba")));
 
 app.UseExceptionHandler();
 
@@ -139,6 +162,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("Front");
 app.UseAuthentication();   // lee el token y arma el usuario del pedido
+app.UseMiddleware<ExigirCambioDeClave>();   // RN29: con una clave temporal, solo se puede cambiarla
 app.UseAuthorization();    // decide si ese usuario puede usar la ruta
 app.MapControllers();
 

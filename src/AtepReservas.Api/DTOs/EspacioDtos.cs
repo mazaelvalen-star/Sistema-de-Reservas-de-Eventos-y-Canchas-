@@ -19,7 +19,8 @@ public class EspacioGuardarDto
     // Los atributos validan solos: si algo no se cumple, [ApiController] responde 400
     // y el método del controller ni se ejecuta.
     [Required(ErrorMessage = "El nombre es obligatorio.")]
-    [StringLength(60)]
+    [StringLength(60, ErrorMessage = "El nombre tiene como mucho 60 caracteres.")]
+    [RegularExpression(Patron.TextoCorto, ErrorMessage = "El nombre: " + Patron.MensajeTextoCorto)]
     public string Nombre { get; set; } = string.Empty;
 
     // Nullable + [Required]: si el JSON no trae "tipo", da 400. Sin el "?",
@@ -27,7 +28,8 @@ public class EspacioGuardarDto
     [Required(ErrorMessage = "El tipo es obligatorio: Salon, Quincho, Cantina o Cancha.")]
     public TipoEspacio? Tipo { get; set; }
 
-    [StringLength(300)]
+    [StringLength(300, ErrorMessage = "La descripción tiene como mucho 300 caracteres.")]
+    [RegularExpression(Patron.TextoLibre, ErrorMessage = "La descripción: " + Patron.MensajeTextoLibre)]
     public string? Descripcion { get; set; }
 
     [Range(1, 5000, ErrorMessage = "La capacidad tiene que estar entre 1 y 5000.")]
@@ -40,5 +42,6 @@ public class EspacioGuardarDto
     /// el salón, los quinchos y la cantina; las canchas no llevan (RN20).
     /// </summary>
     [Range(1, 100_000_000, ErrorMessage = "La seña mínima tiene que ser mayor a 0.")]
+    [DosDecimales]
     public decimal? SeniaMinima { get; set; }
 }

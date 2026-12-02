@@ -3,8 +3,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AtepReservas.Api.Seguridad;
 
-/// <summary>Lo que puede hacer el usuario de un pedido: su perfil y sus permisos (RN19).</summary>
-public record Acceso(int IdUsuario, string NombreUsuario, string Perfil, HashSet<string> Permisos);
+/// <summary>
+/// Lo que puede hacer el usuario de un pedido: su perfil y sus permisos (RN19). DebeCambiarClave
+/// dice que entró con una clave que le puso el administrador y todavía no la cambió (RN29).
+/// </summary>
+public record Acceso(int IdUsuario, string NombreUsuario, string Perfil, HashSet<string> Permisos,
+    bool DebeCambiarClave);
 
 /// <summary>
 /// Carga el acceso del usuario una vez por pedido, apenas se valida su token (ver Program.cs).
@@ -32,6 +36,7 @@ public class AccesoService
             {
                 u.IdUsuario,
                 u.NombreUsuario,
+                u.DebeCambiarClave,
                 Perfil = u.Perfil.Nombre,
                 Permisos = u.Perfil.Permisos.Select(pp => pp.Permiso.Codigo).ToList(),
             })
@@ -39,6 +44,7 @@ public class AccesoService
 
         return usuario is null
             ? null
-            : new Acceso(usuario.IdUsuario, usuario.NombreUsuario, usuario.Perfil, usuario.Permisos.ToHashSet());
+            : new Acceso(usuario.IdUsuario, usuario.NombreUsuario, usuario.Perfil, usuario.Permisos.ToHashSet(),
+                usuario.DebeCambiarClave);
     }
 }

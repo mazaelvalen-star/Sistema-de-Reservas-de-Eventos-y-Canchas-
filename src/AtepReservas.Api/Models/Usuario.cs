@@ -12,6 +12,10 @@ public class Usuario
     public string NombreUsuario { get; set; } = string.Empty;
     public string ClaveHash { get; set; } = string.Empty;
     public bool Activo { get; set; } = true;             // RN26: dado de baja, no entra
+    /// <summary>RN29: la clave la puso el administrador; hasta cambiarla, no puede hacer otra cosa.</summary>
+    public bool DebeCambiarClave { get; set; }
+    public int IntentosFallidos { get; set; }            // RN30: claves incorrectas seguidas
+    public DateTime? BloqueadoHasta { get; set; }        // RN30: null = no está bloqueado
     public DateTime FechaAlta { get; set; }
     public DateTime? UltimoIngreso { get; set; }
 

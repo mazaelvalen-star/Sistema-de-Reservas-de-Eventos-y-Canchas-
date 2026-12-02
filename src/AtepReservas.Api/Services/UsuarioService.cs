@@ -1,3 +1,4 @@
+using AtepReservas.Api.Auditoria;
 using AtepReservas.Api.Data;
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Errors;
@@ -17,12 +18,15 @@ public class UsuarioService
     private readonly AtepDbContext _db;
     private readonly IPasswordHasher<Usuario> _hasher;
     private readonly UsuarioActual _actual;
+    private readonly RegistroDeCambios _registro;
 
-    public UsuarioService(AtepDbContext db, IPasswordHasher<Usuario> hasher, UsuarioActual actual)
+    public UsuarioService(AtepDbContext db, IPasswordHasher<Usuario> hasher, UsuarioActual actual,
+        RegistroDeCambios registro)
     {
         _db = db;
         _hasher = hasher;
         _actual = actual;
+        _registro = registro;
     }
 
     public async Task<List<UsuarioDto>> ListarAsync()
@@ -35,7 +39,10 @@ public class UsuarioService
         ADto(await ConDatos(_db.Usuarios.AsNoTracking()).FirstOrDefaultAsync(u => u.IdUsuario == id)
              ?? throw new NoEncontradoException($"No existe el usuario {id}."));
 
-    /// <summary>Le da un usuario a un empleado. Un empleado tiene como mucho uno.</summary>
+    /// <summary>
+    /// Le da un usuario a un empleado. Un empleado tiene como mucho uno. RN29: la clave inicial la
+    /// conoce el administrador que la puso, así que el usuario la tiene que cambiar al entrar.
+    /// </summary>
     public async Task<UsuarioDto> CrearAsync(UsuarioCrearDto dto)
     {
         var empleado = await _db.Empleados.Include(e => e.Usuario).FirstOrDefaultAsync(e => e.IdEmpleado == dto.IdEmpleado)
@@ -58,6 +65,7 @@ public class UsuarioService
             IdPerfil = dto.IdPerfil,
             NombreUsuario = nombre,
             Activo = true,
+            DebeCambiarClave = true,
             FechaAlta = DateTime.Now,
         };
         usuario.ClaveHash = _hasher.HashPassword(usuario, dto.Clave);   // nunca la clave en texto plano
@@ -89,13 +97,31 @@ public class UsuarioService
         return await ObtenerAsync(id);
     }
 
-    /// <summary>Un administrador le pone una clave nueva a un usuario que se la olvidó.</summary>
+    /// <summary>
+    /// RN29: un administrador le pone una clave temporal a un usuario que se la olvidó y no tiene
+    /// email para recuperarla, o que quedó bloqueado (RN30). Como el administrador la conoce, el
+    /// usuario la tiene que cambiar al entrar. Los códigos de recuperación que tuviera pendientes
+    /// dejan de valer, y el bloqueo se levanta.
+    /// </summary>
     public async Task CambiarClaveAsync(int id, ClaveNuevaDto dto)
     {
         var usuario = await _db.Usuarios.FindAsync(id)
             ?? throw new NoEncontradoException($"No existe el usuario {id}.");
+        if (id == _actual.Id)
+            throw new ReglaNegocioException("PROPIO_USUARIO",
+                "Tu propia clave la cambiás desde Mi cuenta, con la clave actual.",
+                StatusCodes.Status422UnprocessableEntity);
+
         usuario.ClaveHash = _hasher.HashPassword(usuario, dto.ClaveNueva);
-        await _db.SaveChangesAsync();
+        usuario.DebeCambiarClave = true;
+        usuario.IntentosFallidos = 0;
+        usuario.BloqueadoHasta = null;
+        var ahora = DateTime.Now;
+        foreach (var codigo in await _db.RecuperacionesClave.Where(r => r.IdUsuario == id && !r.Usado && r.Vence > ahora).ToListAsync())
+            codigo.Vence = ahora;
+
+        using (_registro.ConMotivo($"Clave temporal para «{usuario.NombreUsuario}», puesta por un administrador"))
+            await _db.SaveChangesAsync();
     }
 
     /// <summary>SUPUESTO RN26: el usuario no se borra; queda dado de baja y ya no puede entrar.</summary>
@@ -136,5 +162,8 @@ public class UsuarioService
         u.Activo,
         u.FechaAlta,
         u.UltimoIngreso,
-        u.Perfil.Permisos.Select(pp => pp.Permiso.Codigo).OrderBy(c => c).ToList());
+        u.Perfil.Permisos.Select(pp => pp.Permiso.Codigo).OrderBy(c => c).ToList(),
+        u.DebeCambiarClave,
+        u.BloqueadoHasta > DateTime.Now ? u.BloqueadoHasta : null,
+        !string.IsNullOrEmpty(u.Empleado.Email));
 }
