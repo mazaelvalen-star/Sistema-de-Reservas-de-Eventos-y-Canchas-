@@ -1,6 +1,7 @@
 # TP N.º 5 – Mejora del ciclo y automatización
 
 ## Proyecto: Sistema de Reservas del Complejo ATEP
+
 **Materia:** Metodología de Sistemas II  
 **Institución:** UTN – Facultad Regional Tucumán
 
@@ -92,7 +93,7 @@ La propuesta generada por IA fue sometida a verificación mediante pruebas autom
 - [Código refactorizado](../../src/AtepReservas.Api/Services/ReservaService.cs)
 - [Configuración del pipeline](../../.github/workflows/ci.yml)
 
-Rama de trabajo: tp5-automatizacion.
+Rama de trabajo: `tp5-automatizacion`.
 
 ## 8. Conclusión
 
