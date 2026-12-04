@@ -1,6 +1,8 @@
 // Espacios (RF12 a RF14): el salón, los quinchos, la cantina y las canchas. Un espacio no se
 // borra: se deshabilita, y deja de ofrecerse para reservas nuevas.
 // Cada espacio tiene su seña mínima (RN15, 29/11/2026), salvo las canchas, que no llevan (RN20).
+// Los números (capacidad y seña) solo aceptan números, y el nombre, letras, números y signos comunes
+// (corrección de la cátedra, 01/12/2026). Cada cambio queda en el historial (RN31).
 
 import { borrar, get, post, put } from '../api.js';
 import { claseTipo, ordenarEspacios } from '../componentes.js';
@@ -16,9 +18,10 @@ import {
   leerFormulario,
   limpiarError,
   mientrasEspera,
-  mostrarError,
+  mostrarErrorEnFormulario,
   opciones,
 } from '../ui.js';
+import { formularioValido, validarEnVivo } from '../validacion.js';
 
 const tipos = ['Salon', 'Quincho', 'Cantina', 'Cancha'];
 
@@ -28,13 +31,14 @@ function editarEspacio(espacio = null) {
     titulo: espacio ? `Modificar ${espacio.nombre}` : 'Espacio nuevo',
     contenido: html`<form class="formulario" novalidate>
       <div class="filas">
-        <label class="campo"><span>Nombre</span><input name="nombre" value="${e.nombre ?? ''}" required maxlength="60" /></label>
-        <label class="campo"><span>Tipo</span><select name="tipo" required>${opciones(tipos, (t) => t, (t) => nombreTipo[t], e.tipo, 'Elegí el tipo')}</select></label>
-        <label class="campo"><span>Capacidad</span><input name="capacidad" type="number" min="1" max="5000" value="${e.capacidad ?? ''}" required /></label>
-        <label class="campo" data-campo-senia><span>Seña mínima ($)</span><input name="seniaMinima" type="number" min="1" step="1000" inputmode="numeric" value="${e.seniaMinima ?? ''}" />
+        <label class="campo"><span>Nombre</span><input name="nombre" value="${e.nombre ?? ''}" required maxlength="60" data-validar="texto" /></label>
+        <label class="campo"><span>Tipo</span><select name="tipo" required data-requerido="Elegí el tipo de espacio.">${opciones(tipos, (t) => t, (t) => nombreTipo[t], e.tipo, 'Elegí el tipo')}</select></label>
+        <label class="campo"><span>Capacidad (personas)</span><input name="capacidad" data-validar="entero" data-min="1" data-max="5000" value="${e.capacidad ?? ''}" required placeholder="Solo números" /></label>
+        <label class="campo" data-campo-senia><span>Seña mínima ($)</span><input name="seniaMinima" data-validar="entero" data-min="1" data-max="100000000" value="${e.seniaMinima ?? ''}" placeholder="Solo números"
+          data-requerido="Escribí la seña mínima: el salón, los quinchos y la cantina la llevan (RN15)." />
           <small>Lo mínimo que hay que dejar para reservarlo (RN15).</small></label>
       </div>
-      <label class="campo"><span>Descripción</span><textarea name="descripcion" maxlength="300">${e.descripcion ?? ''}</textarea></label>
+      <label class="campo"><span>Descripción</span><textarea name="descripcion" maxlength="300" data-validar="libre">${e.descripcion ?? ''}</textarea></label>
       <label class="tilde"><input type="checkbox" name="habilitado" ${e.habilitado ? 'checked' : ''} /> Se puede reservar</label>
       <div data-error hidden></div>
       <div class="acciones">
@@ -43,7 +47,7 @@ function editarEspacio(espacio = null) {
       </div>
     </form>`,
     alAbrir: (ventana, cerrar) => {
-      const form = ventana.querySelector('form');
+      const form = validarEnVivo(ventana.querySelector('form'));
       // RN20: las canchas no llevan seña, así que el campo solo aparece para los demás espacios.
       const campoSenia = form.querySelector('[data-campo-senia]');
       const mostrarSenia = () => {
@@ -57,6 +61,7 @@ function editarEspacio(espacio = null) {
         ev.preventDefault();
         const caja = form.querySelector('[data-error]');
         limpiarError(caja);
+        if (!formularioValido(form)) return;
         const v = leerFormulario(form);
         const cuerpo = {
           nombre: v.nombre,
@@ -73,7 +78,7 @@ function editarEspacio(espacio = null) {
           avisar(espacio ? 'Espacio modificado.' : 'Espacio registrado. Acordate de cargarle las tarifas.');
           cerrar(true);
         } catch (err) {
-          mostrarError(caja, err);
+          mostrarErrorEnFormulario(form, caja, err);
         }
       });
     },

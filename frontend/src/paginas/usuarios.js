@@ -1,9 +1,12 @@
 // Usuarios, empleados y perfiles (RF21, RF25, RF26). Solo para quien tiene el permiso de
 // gestionar usuarios. Nadie se borra: se da de baja (RN26), porque queda anotado en lo que registró.
+// Correcciones de la cátedra (01/12/2026): cada empleado guarda su fecha de alta y su email, adonde
+// le llega el código si se olvida la clave (RN29). La clave que pone el administrador es temporal:
+// el usuario la tiene que cambiar al entrar.
 
 import { borrar, get, post, put } from '../api.js';
 import { camposDomicilio, leerDomicilio } from '../componentes.js';
-import { fechaHora } from '../formato.js';
+import { fechaHora, fechaYHora, hora, leerFecha } from '../formato.js';
 import { html } from '../html.js';
 import { cabecera, ir } from '../navegacion.js';
 import { usuario as usuarioActual } from '../sesion.js';
@@ -16,23 +19,33 @@ import {
   limpiarError,
   mientrasEspera,
   mostrarError,
+  mostrarErrorEnFormulario,
   opciones,
   vacio,
 } from '../ui.js';
+import { formularioValido, validarEnVivo } from '../validacion.js';
 
 // ---------------------------------------------------------------- formularios
 
-function guardarCon(form, peticion, mensaje, cerrar) {
+/**
+ * Valida el formulario mientras se escribe y al mandarlo; si se pasa «pregunta», confirma antes
+ * de mandar (devuelve true para seguir).
+ */
+function guardarCon(form, peticion, mensaje, cerrar, pregunta = null) {
+  validarEnVivo(form);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const caja = form.querySelector('[data-error]');
     limpiarError(caja);
+    if (!formularioValido(form)) return mostrarError(caja, { message: 'Revisá los datos marcados en rojo.' });
+    const datos = leerFormulario(form);
+    if (pregunta && !(await pregunta(datos))) return;
     try {
-      await mientrasEspera(form.querySelector('button[type=submit]'), () => peticion(leerFormulario(form)));
+      await mientrasEspera(form.querySelector('button[type=submit]'), () => peticion(datos));
       avisar(mensaje);
       cerrar(true);
     } catch (err) {
-      mostrarError(caja, err);
+      mostrarErrorEnFormulario(form, caja, err);
     }
   });
 }
@@ -51,9 +64,9 @@ function nuevoUsuario(empleadosSinUsuario, perfiles) {
       <label class="campo"><span>Perfil</span>
         <select name="idPerfil" required>${opciones(perfiles, (p) => p.idPerfil, (p) => p.nombre, '', 'Elegí el perfil')}</select></label>
       <div class="filas">
-        <label class="campo"><span>Nombre de usuario</span><input name="nombreUsuario" required maxlength="50" autocomplete="off" placeholder="por ejemplo, sherrera" /></label>
+        <label class="campo"><span>Nombre de usuario</span><input name="nombreUsuario" required maxlength="50" data-validar="usuario" autocomplete="off" placeholder="por ejemplo, sherrera" /></label>
         <label class="campo"><span>Clave inicial</span><input name="clave" type="password" required minlength="8" autocomplete="new-password" />
-          <small>Al menos 8 caracteres. Después la puede cambiar desde Mi cuenta.</small></label>
+          <small>Al menos 8 caracteres. Es temporal: al entrar por primera vez, el sistema le pide cambiarla (RN29).</small></label>
       </div>
       ${botones('Crear el usuario')}
     </form>`,
@@ -61,7 +74,7 @@ function nuevoUsuario(empleadosSinUsuario, perfiles) {
       guardarCon(
         v.querySelector('form'),
         (d) => post('/usuarios', { ...d, idEmpleado: Number(d.idEmpleado), idPerfil: Number(d.idPerfil) }),
-        'Usuario creado.',
+        'Usuario creado. Al entrar con la clave inicial, el sistema le va a pedir que la cambie.',
         cerrar,
       ),
   });
@@ -82,16 +95,26 @@ function editarUsuario(u, perfiles) {
   });
 }
 
+// RN29: para quien se olvidó la clave y no tiene email, o quedó bloqueado (RN30). La clave que pone
+// el administrador es temporal: el usuario la tiene que cambiar al entrar, así nadie más la conoce.
 function claveNueva(u) {
   return abrirVentana({
-    titulo: `Clave nueva para ${u.nombreUsuario}`,
+    titulo: `Clave temporal para ${u.nombreUsuario}`,
     ancho: 'chica',
     contenido: html`<form class="formulario" novalidate>
-      <p class="secundario">Para cuando se olvida la clave: la clave no se puede ver, solo reemplazar.</p>
-      <label class="campo"><span>Clave nueva</span><input name="claveNueva" type="password" required minlength="8" autocomplete="new-password" /></label>
-      ${botones('Cambiar la clave')}
+      <p class="secundario">Para cuando se olvida la clave y no la puede recuperar por email, o quedó bloqueado. La clave no se
+        puede ver, solo reemplazar.</p>
+      <label class="campo"><span>Clave temporal</span><input name="claveNueva" type="password" required minlength="8" autocomplete="new-password" />
+        <small>Al menos 8 caracteres. Al entrar, el sistema le va a pedir que la cambie por una propia.</small></label>
+      ${botones('Poner la clave temporal')}
     </form>`,
-    alAbrir: (v, cerrar) => guardarCon(v.querySelector('form'), (d) => put(`/usuarios/${u.idUsuario}/clave`, d), 'Clave cambiada.', cerrar),
+    alAbrir: (v, cerrar) =>
+      guardarCon(v.querySelector('form'), (d) => put(`/usuarios/${u.idUsuario}/clave`, d), 'Clave temporal puesta. Dásela en persona.', cerrar,
+        () => confirmar({
+          titulo: 'Poner una clave temporal',
+          texto: `${u.nombreUsuario} va a poder entrar solo con la clave temporal, y lo primero que va a tener que hacer es cambiarla. Queda en el historial que se la pusiste vos.`,
+          boton: 'Poner la clave',
+        })),
   });
 }
 
@@ -102,14 +125,17 @@ function editarEmpleado(empleado = null) {
     ancho: 'ancha',
     contenido: html`<form class="formulario" novalidate>
       <div class="filas">
-        <label class="campo"><span>Apellido</span><input name="apellido" value="${e.apellido ?? ''}" required maxlength="60" /></label>
-        <label class="campo"><span>Nombre</span><input name="nombre" value="${e.nombre ?? ''}" required maxlength="60" /></label>
-        <label class="campo"><span>DNI</span><input name="dni" value="${e.dni ?? ''}" required inputmode="numeric" maxlength="8" /></label>
+        <label class="campo"><span>Apellido</span><input name="apellido" value="${e.apellido ?? ''}" required maxlength="60" data-validar="nombre" /></label>
+        <label class="campo"><span>Nombre</span><input name="nombre" value="${e.nombre ?? ''}" required maxlength="60" data-validar="nombre" /></label>
+        <label class="campo"><span>DNI</span><input name="dni" value="${e.dni ?? ''}" required data-validar="dni" placeholder="Solo números" /></label>
       </div>
       <div class="filas">
-        <label class="campo"><span>Cargo</span><input name="cargo" value="${e.cargo ?? ''}" required maxlength="60" placeholder="Recepcionista, administrativo…" /></label>
-        <label class="campo"><span>Teléfono</span><input name="telefono" value="${e.telefono ?? ''}" maxlength="25" /></label>
+        <label class="campo"><span>Cargo</span><input name="cargo" value="${e.cargo ?? ''}" required maxlength="60" data-validar="cargo" placeholder="Recepcionista, administrativo…" /></label>
+        <label class="campo"><span>Teléfono</span><input name="telefono" value="${e.telefono ?? ''}" data-validar="telefono" placeholder="3815550001" /></label>
+        <label class="campo"><span>Email</span><input name="email" type="email" value="${e.email ?? ''}" maxlength="120" data-validar="email" />
+          <small>Si se olvida la clave, le llega el código acá (RN29).</small></label>
       </div>
+      ${empleado ? html`<p class="secundario" style="margin:0">Empleado desde el ${fechaYHora(e.fechaAlta).slice(0, 10)}.</p>` : ''}
       ${camposDomicilio(e.domicilio)}
       ${botones(empleado ? 'Guardar los cambios' : 'Registrar el empleado')}
     </form>`,
@@ -117,7 +143,7 @@ function editarEmpleado(empleado = null) {
       guardarCon(
         v.querySelector('form'),
         (d) => {
-          const cuerpo = { dni: d.dni, nombre: d.nombre, apellido: d.apellido, telefono: d.telefono || null, cargo: d.cargo, domicilio: leerDomicilio(d), activo: empleado ? empleado.activo : true };
+          const cuerpo = { dni: d.dni, nombre: d.nombre, apellido: d.apellido, telefono: d.telefono || null, email: d.email || null, cargo: d.cargo, domicilio: leerDomicilio(d), activo: empleado ? empleado.activo : true };
           return empleado ? put(`/empleados/${empleado.idEmpleado}`, cuerpo) : post('/empleados', cuerpo);
         },
         empleado ? 'Empleado modificado.' : 'Empleado registrado. Si va a usar el sistema, creale un usuario.',
@@ -133,8 +159,8 @@ function editarPerfil(perfil, permisos) {
     ancho: 'ancha',
     contenido: html`<form class="formulario" novalidate>
       ${perfil ? '' : html`<div class="filas">
-        <label class="campo"><span>Nombre</span><input name="nombre" required maxlength="50" /></label>
-        <label class="campo"><span>Descripción</span><input name="descripcion" maxlength="200" /></label></div>`}
+        <label class="campo"><span>Nombre</span><input name="nombre" required maxlength="50" data-validar="texto" /></label>
+        <label class="campo"><span>Descripción</span><input name="descripcion" maxlength="200" data-validar="libre" /></label></div>`}
       <fieldset><legend>Qué puede hacer</legend>
         <p class="nota">Consultar no pide permiso: cualquier usuario ve reservas, clientes y precios. Los permisos son para registrar, cambiar o dar de baja.</p>
         <div class="permisos">${permisos.map(
@@ -145,12 +171,19 @@ function editarPerfil(perfil, permisos) {
       ${botones(perfil ? 'Guardar los permisos' : 'Crear el perfil')}
     </form>`,
     alAbrir: (v, cerrar) => {
-      const form = v.querySelector('form');
+      const form = validarEnVivo(v.querySelector('form'));
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const caja = form.querySelector('[data-error]');
         limpiarError(caja);
+        if (!formularioValido(form)) return mostrarError(caja, { message: 'Revisá los datos marcados en rojo.' });
         const elegidos = [...form.querySelectorAll('input[name=permiso]:checked')].map((c) => c.value);
+        // Cambiar permisos cambia lo que puede hacer cada usuario de ese perfil: se pregunta antes.
+        if (perfil && !(await confirmar({
+          titulo: 'Cambiar los permisos',
+          texto: `${perfil.usuarios === 1 ? `El usuario con el perfil ${perfil.nombre} va` : `Los ${perfil.usuarios} usuarios con el perfil ${perfil.nombre} van`} a poder hacer solo lo marcado, desde su próximo pedido. Queda en el historial de cambios.`,
+          boton: 'Guardar los permisos',
+        }))) return;
         try {
           await mientrasEspera(form.querySelector('button[type=submit]'), () =>
             perfil
@@ -160,11 +193,20 @@ function editarPerfil(perfil, permisos) {
           avisar(perfil ? 'Permisos guardados. Valen desde el próximo pedido de cada usuario.' : 'Perfil creado.');
           cerrar(true);
         } catch (err) {
-          mostrarError(caja, err);
+          mostrarErrorEnFormulario(form, caja, err);
         }
       });
     },
   });
+}
+
+/** Cómo está la cuenta: activa, de baja, bloqueada o esperando que cambie la clave temporal. */
+function estadoUsuario(u) {
+  if (!u.activo) return html`<span class="estado estado-cancelada">De baja</span>`;
+  const bloqueado = u.bloqueadoHasta ? leerFecha(u.bloqueadoHasta) : null;
+  return html`<span class="estado estado-confirmada">Activo</span>
+    ${bloqueado ? html`<br /><span class="estado estado-vencida">Bloqueado hasta las ${hora(bloqueado)}</span>` : ''}
+    ${u.debeCambiarClave ? html`<br /><span class="etiqueta">clave temporal</span>` : ''}`;
 }
 
 // ---------------------------------------------------------------- pantalla
@@ -187,23 +229,26 @@ export default async function usuarios(lugar, { consulta }) {
         <td><strong>${u.nombreUsuario}</strong>${u.idUsuario === yo ? html` <span class="etiqueta">vos</span>` : ''}</td>
         <td>${u.empleado}</td>
         <td>${u.perfil}</td>
-        <td>${u.ultimoIngreso ? fechaHora(u.ultimoIngreso) : html`<span class="secundario">Nunca entró</span>`}</td>
-        <td>${u.activo ? html`<span class="estado estado-confirmada">Activo</span>` : html`<span class="estado estado-cancelada">De baja</span>`}</td>
+        <td>${u.ultimoIngreso ? fechaHora(u.ultimoIngreso) : html`<span class="secundario">Nunca entró</span>`}
+          ${u.tieneEmail ? '' : html`<br /><span class="secundario">Sin email: no puede recuperar la clave solo</span>`}</td>
+        <td>${estadoUsuario(u)}</td>
         <td class="acciones-fila">
           <button class="boton boton-chico" data-editar-usuario="${u.idUsuario}">Modificar</button>
-          <button class="boton boton-chico" data-clave="${u.idUsuario}">Clave nueva</button>
+          ${u.idUsuario !== yo ? html`<button class="boton boton-chico" data-clave="${u.idUsuario}">Clave temporal</button>` : ''}
           ${u.activo && u.idUsuario !== yo ? html`<button class="boton boton-chico boton-texto" data-baja-usuario="${u.idUsuario}">Dar de baja</button>` : ''}
         </td>
       </tr>`,
     )}</tbody></table></div>`;
 
   const tablaEmpleados = () => html`<div class="tabla-envoltorio"><table>
-    <thead><tr><th>Empleado</th><th>DNI</th><th>Cargo</th><th>Usuario</th><th>Estado</th><th></th></tr></thead>
+    <thead><tr><th>Empleado</th><th>DNI</th><th>Cargo</th><th>Alta</th><th>Usuario</th><th>Estado</th><th></th></tr></thead>
     <tbody>${empleados.map(
       (e) => html`<tr>
-        <td><strong>${e.apellido}, ${e.nombre}</strong>${e.telefono ? html`<br /><span class="secundario">${e.telefono}</span>` : ''}</td>
+        <td><strong>${e.apellido}, ${e.nombre}</strong>${e.telefono ? html`<br /><span class="secundario">${e.telefono}</span>` : ''}
+          ${e.email ? html`<br /><span class="secundario">${e.email}</span>` : ''}</td>
         <td>${e.dni}</td>
         <td>${e.cargo}</td>
+        <td>${fechaYHora(e.fechaAlta).slice(0, 10)}</td>
         <td>${e.nombreUsuario ?? html`<span class="secundario">Sin usuario</span>`}</td>
         <td>${e.activo ? html`<span class="estado estado-confirmada">Activo</span>` : html`<span class="estado estado-cancelada">De baja</span>`}</td>
         <td class="acciones-fila">

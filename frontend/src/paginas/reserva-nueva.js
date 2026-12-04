@@ -1,22 +1,31 @@
 // Nueva reserva (RF05): cliente, horario y espacios. Mientras se completa, muestra qué espacios
 // están libres en ese horario (RN01) y cuánto saldría según la condición del cliente (RN07).
 // El precio y la seña definitivos los calcula la API al guardar.
-// Las actividades del gremio se anotan como evento oficial: sin cliente y sin cargo (RN24).
+// Las actividades del gremio se anotan como evento oficial: sin cliente y sin cargo (RN24). Como no
+// se cobran, solo las puede anotar un perfil con el permiso EVENTOS_OFICIALES (RN33).
+// Correcciones de la cátedra (01/12/2026): el armado se elige de listas (mesas y sillas por mesa,
+// hasta 12: RN28) y la decoración es un sí/no; los números no aceptan letras.
 
 import { get, post } from '../api.js';
 import {
   buscadorDeClientes,
+  camposArmado,
+  camposDecoracion,
   camposHorario,
   claseTipo,
   condicionDe,
+  engancharArmadoYDecoracion,
+  leerArmadoYDecoracion,
   leerHorario,
   nombreCliente,
   ordenarEspacios,
 } from '../componentes.js';
-import { aApi, horasEntre, isoDia, nombreCondicion, nombreTipo, plata, rango } from '../formato.js';
+import { horasEntre, isoDia, nombreCondicion, nombreTipo, plata, rango } from '../formato.js';
 import { crudo, html } from '../html.js';
 import { cabecera, ir } from '../navegacion.js';
-import { avisar, cargando, leerFormulario, limpiarError, mientrasEspera, mostrarError } from '../ui.js';
+import { PERMISOS, puede } from '../sesion.js';
+import { avisar, cargando, confirmar, leerFormulario, limpiarError, mientrasEspera, mostrarError, mostrarErrorEnFormulario } from '../ui.js';
+import { formularioValido, validarEnVivo } from '../validacion.js';
 import { editarCliente } from './clientes.js';
 
 // RN15 (29/11/2026): la seña mínima depende del espacio; cada uno trae la suya (seniaMinima). Si
@@ -51,7 +60,9 @@ export default async function reservaNueva(lugar, { consulta }) {
       <div class="pila">
         <section class="panel">
           <h2>Cliente</h2>
-          <label class="tilde" style="margin-bottom:.75rem"><input type="checkbox" name="eventoOficial" /> Evento oficial del gremio</label>
+          ${puede(PERMISOS.eventosOficiales)
+            ? html`<label class="tilde" style="margin-bottom:.75rem"><input type="checkbox" name="eventoOficial" /> Evento oficial del gremio</label>`
+            : ''}
           <div data-cliente></div>
           <p class="nota" data-nota-oficial hidden>Las actividades del gremio se anotan como evento oficial: no van a nombre de
             un cliente, no se cobran y quedan confirmadas (RN24). Escribí el nombre de la actividad en «Datos del evento».</p>
@@ -74,18 +85,15 @@ export default async function reservaNueva(lugar, { consulta }) {
           <div class="formulario">
             <div class="filas">
               <label class="campo"><span data-titulo-tipo>Tipo de evento</span>
-                <input name="tipoEvento" list="tipos-evento" maxlength="60" placeholder="Cumpleaños, casamiento…" />
+                <input name="tipoEvento" list="tipos-evento" maxlength="60" data-validar="texto" placeholder="Cumpleaños, casamiento…" />
                 <datalist id="tipos-evento">${tiposDeEvento.map((t) => html`<option value="${t}"></option>`)}</datalist></label>
               <label class="campo"><span>Invitados</span>
-                <input name="cantidadInvitados" type="number" min="1" max="5000" inputmode="numeric" /></label>
+                <input name="cantidadInvitados" data-validar="entero" data-min="1" data-max="5000" placeholder="Solo números" /></label>
             </div>
-            <div class="filas">
-              <label class="campo"><span>Ingreso para decorar</span><input name="decoracionFecha" type="date" /></label>
-              <label class="campo"><span>Hora de ingreso</span><input name="decoracionHora" type="time" step="1800" />
-                <small>Tiene que ser antes del inicio del evento (RN17).</small></label>
-            </div>
-            <label class="campo"><span>Cómo quieren el armado</span>
-              <textarea name="detalleArmado" maxlength="500" placeholder="Mesas, sillas, escenario…"></textarea></label>
+            <h3 class="subtitulo">Armado</h3>
+            ${camposArmado()}
+            <h3 class="subtitulo">Decoración</h3>
+            ${camposDecoracion()}
           </div>
         </section>
       </div>
@@ -101,8 +109,11 @@ export default async function reservaNueva(lugar, { consulta }) {
       </aside>
     </form>`);
 
-  const form = lugar.querySelector('form');
+  const form = validarEnVivo(lugar.querySelector('form'));
   const cajaError = form.querySelector('[data-error]');
+  const oficial = () => Boolean(form.elements.eventoOficial?.checked);
+  engancharArmadoYDecoracion(form, () =>
+    espacios.filter((e) => estado.seleccion.has(e.idEspacio)).reduce((suma, e) => suma + e.capacidad, 0) || null);
 
   buscadorDeClientes(form.querySelector('[data-cliente]'), {
     inicial: estado.cliente,
@@ -169,7 +180,7 @@ export default async function reservaNueva(lugar, { consulta }) {
     const hayCanchas = elegidos.some((e) => e.tipo === 'Cancha');
     form.querySelector('[data-aviso-canchas]').hidden = !(hayCanchas && horas !== null && !Number.isInteger(horas));
 
-    if (form.elements.eventoOficial.checked) {
+    if (oficial()) {
       // RN24: un evento oficial no tiene cliente, así que no hay tarifa que mirar.
       lugarPresupuesto.innerHTML = String(elegidos.length
         ? html`<p class="secundario">Evento oficial del gremio.</p>
@@ -216,11 +227,12 @@ export default async function reservaNueva(lugar, { consulta }) {
   // Los datos del evento aparecen si hay algún espacio que no es cancha, o si es un evento oficial,
   // que siempre lleva el nombre de la actividad (RN24).
   const actualizarEvento = () => {
-    const oficial = form.elements.eventoOficial.checked;
-    const hayEvento = oficial || espacios.some((e) => estado.seleccion.has(e.idEspacio) && e.tipo !== 'Cancha');
+    const esOficial = oficial();
+    const hayEvento = esOficial || espacios.some((e) => estado.seleccion.has(e.idEspacio) && e.tipo !== 'Cancha');
     form.querySelector('[data-evento]').hidden = !hayEvento;
-    form.querySelector('[data-titulo-tipo]').textContent = oficial ? 'Nombre de la actividad' : 'Tipo de evento';
-    form.elements.tipoEvento.placeholder = oficial ? 'Asamblea de delegados, torneo…' : 'Cumpleaños, casamiento…';
+    form.querySelector('[data-titulo-tipo]').textContent = esOficial ? 'Nombre de la actividad' : 'Tipo de evento';
+    form.elements.tipoEvento.placeholder = esOficial ? 'Asamblea de delegados, torneo…' : 'Cumpleaños, casamiento…';
+    form.elements.tipoEvento.required = esOficial;
   };
 
   let espera;
@@ -230,10 +242,10 @@ export default async function reservaNueva(lugar, { consulta }) {
       espera = setTimeout(consultarDisponibilidad, 250);
     }),
   );
-  form.elements.eventoOficial.addEventListener('change', () => {
-    const oficial = form.elements.eventoOficial.checked;
-    form.querySelector('[data-cliente]').hidden = oficial;
-    form.querySelector('[data-nota-oficial]').hidden = !oficial;
+  form.elements.eventoOficial?.addEventListener('change', () => {
+    const esOficial = oficial();
+    form.querySelector('[data-cliente]').hidden = esOficial;
+    form.querySelector('[data-nota-oficial]').hidden = !esOficial;
     actualizarEvento();
     dibujarPresupuesto();
   });
@@ -243,25 +255,36 @@ export default async function reservaNueva(lugar, { consulta }) {
     e.preventDefault();
     limpiarError(cajaError);
     const horario = leerHorario(form);
-    const oficial = form.elements.eventoOficial.checked;
-    if (!oficial && !estado.cliente) return mostrarError(cajaError, { message: 'Elegí el cliente.' });
+    const esOficial = oficial();
+    if (!esOficial && !estado.cliente) return mostrarError(cajaError, { message: 'Elegí el cliente.' });
     if (!horario) return mostrarError(cajaError, { message: 'Completá la fecha y el horario.' });
     if (!estado.seleccion.size) return mostrarError(cajaError, { message: 'Elegí al menos un espacio.' });
+    if (!formularioValido(form)) return mostrarError(cajaError, { message: 'Revisá los datos marcados en rojo.' });
 
     const v = leerFormulario(form);
-    if (oficial && !v.tipoEvento) return mostrarError(cajaError, { message: 'Escribí el nombre de la actividad del gremio.' });
     const hayEvento = !form.querySelector('[data-evento]').hidden;
+    const armado = hayEvento ? leerArmadoYDecoracion(v) : leerArmadoYDecoracion({});
+    if ((armado.cantidadMesas === null) !== (armado.sillasPorMesa === null))
+      return mostrarError(cajaError, { message: 'En el armado, elegí las dos cosas: cuántas mesas y cuántas sillas por mesa (RN28).' });
     const cuerpo = {
-      idCliente: oficial ? null : estado.cliente.idCliente,
+      idCliente: esOficial ? null : estado.cliente.idCliente,
       idsEspacios: [...estado.seleccion],
       fechaHoraInicio: horario.inicio,
       fechaHoraFin: horario.fin,
-      eventoOficial: oficial,
+      eventoOficial: esOficial,
       tipoEvento: hayEvento && v.tipoEvento ? v.tipoEvento : null,
       cantidadInvitados: hayEvento && v.cantidadInvitados ? Number(v.cantidadInvitados) : null,
-      detalleArmado: hayEvento && v.detalleArmado ? v.detalleArmado : null,
-      ingresoDecoracion: hayEvento && v.decoracionFecha && v.decoracionHora ? aApi(v.decoracionFecha, v.decoracionHora) : null,
+      ...armado,
     };
+    // RN24 y RN33: un evento oficial no se cobra. Se pregunta antes, porque es plata que no entra.
+    if (esOficial) {
+      const si = await confirmar({
+        titulo: 'Registrar un evento oficial',
+        texto: `«${v.tipoEvento}» se registra como actividad del gremio: no se cobra y queda confirmada. Queda a tu nombre en el historial. ¿Seguís?`,
+        boton: 'Registrar sin cargo',
+      });
+      if (!si) return;
+    }
     try {
       const reserva = await mientrasEspera(form.querySelector('button[type=submit]'), () => post('/reservas', cuerpo));
       avisar(
@@ -271,7 +294,7 @@ export default async function reservaNueva(lugar, { consulta }) {
       );
       ir(`/reservas/${reserva.idReserva}`);
     } catch (err) {
-      mostrarError(cajaError, err);
+      mostrarErrorEnFormulario(form, cajaError, err);
       if (err.regla === 'RN01' && err.datos) mostrarAlternativas(err.datos);
     }
   });

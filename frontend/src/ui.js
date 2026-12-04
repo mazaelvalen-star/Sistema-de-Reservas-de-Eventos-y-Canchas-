@@ -1,6 +1,12 @@
 // Piezas que usan todas las pantallas: avisos, ventanas, errores y formularios.
+//
+// Los tres mensajes que pidió la cátedra (01/12/2026):
+//   · qué dato está mal, al lado de cada campo (validacion.js y mostrarErrorEnFormulario);
+//   · una pregunta antes de lo importante (confirmar y confirmarConMotivo);
+//   · un aviso cuando algo salió bien (avisar).
 
 import { html } from './html.js';
+import { formularioValido, marcarErroresDeLaApi, validarEnVivo } from './validacion.js';
 
 // ---------------------------------------------------------------- avisos cortos
 
@@ -39,6 +45,18 @@ export function mostrarError(lugar, error) {
   lugar.innerHTML = String(cajaDeError(error));
   lugar.hidden = false;
   lugar.scrollIntoView?.({ block: 'nearest' });
+}
+
+/**
+ * El error de la API en un formulario: los datos mal cargados van al lado de cada campo (si la API
+ * dice cuáles son), y en el recuadro de errores queda el resumen, con los que no tienen un campo
+ * a la vista.
+ */
+export function mostrarErrorEnFormulario(form, lugar, error) {
+  const sinCampo = marcarErroresDeLaApi(form, error);
+  if (sinCampo === null) return mostrarError(lugar, error);
+  // ErrorApi es un Error: su mensaje no se copia con {...error}, por eso va aparte.
+  mostrarError(lugar, { ...error, message: error.message, campos: Object.keys(sinCampo).length ? sinCampo : null });
 }
 
 export function limpiarError(lugar) {
@@ -93,6 +111,35 @@ export function confirmar({ titulo, texto, boton = 'Confirmar', peligro = false 
       </div>`,
     alAbrir: (v, cerrar) => v.querySelector('[data-si]').addEventListener('click', () => cerrar(true)),
   }).then(Boolean);
+}
+
+/**
+ * Como confirmar, pero además pide un motivo (opcional u obligatorio), que queda en el historial
+ * de cambios (RN31). Devuelve { motivo } si confirma, o null.
+ */
+export function confirmarConMotivo({ titulo, texto, boton = 'Confirmar', peligro = false, obligatorio = false, ayuda = '' }) {
+  return abrirVentana({
+    titulo,
+    contenido: html`<form class="formulario" novalidate>
+      ${texto ? html`<p class="confirmacion">${texto}</p>` : ''}
+      <label class="campo"><span>Motivo${obligatorio ? '' : ' (opcional)'}</span>
+        <textarea name="motivo" maxlength="200" rows="2" data-validar="libre" data-requerido="Escribí el motivo." ${obligatorio ? 'required' : ''}></textarea>
+        <small>${ayuda || 'Queda en el historial de cambios, junto con tu usuario y la fecha.'}</small></label>
+      <div class="acciones">
+        <button type="button" class="boton" data-cancelar>Volver</button>
+        <button type="submit" class="boton ${peligro ? 'boton-peligro' : 'boton-principal'}">${boton}</button>
+      </div>
+    </form>`,
+    alAbrir: (v, cerrar) => {
+      // El motivo se revisa como cualquier texto libre: sin < ni >, y obligatorio si lo piden.
+      const form = validarEnVivo(v.querySelector('form'));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!formularioValido(form)) return;
+        cerrar({ motivo: form.elements.motivo.value.trim() || null });
+      });
+    },
+  }).then((r) => r ?? null);
 }
 
 // ---------------------------------------------------------------- formularios

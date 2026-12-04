@@ -1,11 +1,23 @@
-// Detalle de una reserva: sus datos, la cuenta (total, seña, pagado y saldo) y los pagos.
-// Desde acá se cobra (RF17), se modifica el horario o los datos del evento (RF10) y se cancela
-// (RF11, RN09: quien cancela pierde la seña).
+// Detalle de una reserva: sus datos, la cuenta (total, seña, pagado y saldo), los pagos y el
+// historial de cambios. Desde acá se cobra (RF17), se modifica el horario o los datos del evento
+// (RF10) y se cancela (RF11, RN09: quien cancela pierde la seña).
+// Correcciones de la cátedra (01/12/2026): el historial muestra cada cambio con quién lo hizo
+// (RN31); el armado se elige de listas (RN28) y la decoración es un sí/no; antes de cobrar o de
+// cancelar se pide confirmación.
 
-import { get, post, put, borrar } from '../api.js';
-import { camposHorario, claseTipo, leerHorario } from '../componentes.js';
-import { aApi, fechaHora, hora, isoDia, leerFecha, plata, rango } from '../formato.js';
+import { borrar, consulta, get, post, put } from '../api.js';
+import {
+  camposArmado,
+  camposDecoracion,
+  camposHorario,
+  claseTipo,
+  engancharArmadoYDecoracion,
+  leerArmadoYDecoracion,
+  leerHorario,
+} from '../componentes.js';
+import { fechaHora, hora, isoDia, leerFecha, plata, rango } from '../formato.js';
 import { html } from '../html.js';
+import { lineaDeTiempo, nombresPorId } from '../historial-vista.js';
 import { cabecera } from '../navegacion.js';
 import { PERMISOS, puede } from '../sesion.js';
 import {
@@ -13,20 +25,37 @@ import {
   avisar,
   cargando,
   confirmar,
+  confirmarConMotivo,
   estado,
   leerFormulario,
   limpiarError,
   mientrasEspera,
   mostrarError,
+  mostrarErrorEnFormulario,
   opciones,
   vacio,
 } from '../ui.js';
+import { formularioValido, validarEnVivo } from '../validacion.js';
+
+/** «15 mesas de 10 sillas (150 lugares)» */
+const textoArmado = (r) =>
+  r.cantidadMesas
+    ? `${r.cantidadMesas} ${r.cantidadMesas === 1 ? 'mesa' : 'mesas'} de ${r.sillasPorMesa} ${r.sillasPorMesa === 1 ? 'silla' : 'sillas'} (${r.cantidadMesas * r.sillasPorMesa} lugares)`
+    : 'Sin indicar';
 
 export default async function reservaDetalle(lugar, { parametros }) {
   lugar.innerHTML = String(cargando());
   const id = parametros[0];
   let reserva = await get(`/reservas/${id}`);
-  const tiposPago = await get('/tipos-pago?soloActivos=true');
+  const [tiposPagoTodos, espaciosTodos] = await Promise.all([get('/tipos-pago'), get('/espacios')]);
+  const tiposPago = tiposPagoTodos.filter((t) => t.activo);
+  // El historial guarda ids: estos nombres son para mostrarlos legibles.
+  const nombres = {
+    id_espacio: nombresPorId(espaciosTodos, 'idEspacio', (e) => e.nombre),
+    id_tipo_pago: nombresPorId(tiposPagoTodos, 'idTipoPago', (t) => t.nombre),
+    // El cliente de la reserva (en un evento oficial no hay cliente: RN24).
+    id_cliente: reserva.idCliente ? { [reserva.idCliente]: reserva.cliente } : {},
+  };
 
   const dibujar = () => {
     const r = reserva;
@@ -56,10 +85,11 @@ export default async function reservaDetalle(lugar, { parametros }) {
               ${conEvento ? html`
                 <div class="dato"><span>${r.eventoOficial ? 'Actividad' : 'Evento'}</span><strong>${r.tipoEvento ?? 'Sin indicar'}</strong></div>
                 <div class="dato"><span>Invitados</span><strong>${r.cantidadInvitados ?? 'Sin indicar'}</strong></div>
-                <div class="dato"><span>Ingreso para decorar</span><strong>${r.ingresoDecoracion ? fechaHora(r.ingresoDecoracion) : 'Sin indicar'}</strong></div>`
+                <div class="dato"><span>Armado</span><strong>${textoArmado(r)}</strong></div>
+                <div class="dato"><span>Decoración</span><strong>${r.llevaDecoracion ? `Sí, desde ${fechaHora(r.ingresoDecoracion)}` : 'No ingresan antes'}</strong></div>`
               : ''}
             </div>
-            ${conEvento && r.detalleArmado ? html`<div class="dato"><span>Armado</span><p>${r.detalleArmado}</p></div>` : ''}
+            ${conEvento && r.detalleArmado ? html`<div class="dato"><span>Otros pedidos del armado</span><p>${r.detalleArmado}</p></div>` : ''}
             ${r.idTurnoFijo ? html`<p><span class="etiqueta">fijo</span> Es una semana del <a href="#/turnos-fijos">turno fijo ${r.idTurnoFijo}</a>.</p>` : ''}
             ${r.eventoOficial ? html`<p><span class="etiqueta">oficial</span> Evento oficial del gremio: no va a nombre de un cliente y no se cobra (RN24).</p>` : ''}
             <p class="secundario" style="margin:0">Registrada por ${r.registradaPor} el ${fechaHora(r.fechaRegistro)}.</p>
@@ -80,6 +110,14 @@ export default async function reservaDetalle(lugar, { parametros }) {
                     </tr>`,
                   )}</tbody></table></div>`
               : vacio(r.eventoOficial ? 'Es un evento oficial: no se cobra.' : 'Todavía no hay pagos.')}
+            <p class="nota" style="margin:.75rem 0 0">Un pago registrado no se puede modificar ni borrar (RN32).</p>
+          </section>
+
+          <section class="panel">
+            <div class="panel-titulo"><h2>Historial de cambios</h2><span class="secundario">lo más nuevo, arriba</span></div>
+            <p class="nota" style="margin-top:0">Cada cambio de la reserva, de su precio y de sus pagos, con quién lo hizo y cuándo.
+              No se puede modificar ni borrar (RN31).</p>
+            <div data-historial>${cargando()}</div>
           </section>
         </div>
 
@@ -104,6 +142,18 @@ export default async function reservaDetalle(lugar, { parametros }) {
     lugar.querySelector('[data-pagar]')?.addEventListener('click', registrarPago);
     lugar.querySelector('[data-modificar]')?.addEventListener('click', () => modificar());
     lugar.querySelector('[data-cancelar-reserva]')?.addEventListener('click', cancelar);
+    cargarHistorial();
+  };
+
+  // RN31: el historial se pide cada vez que se dibuja la reserva, así muestra lo último que se hizo.
+  const cargarHistorial = async () => {
+    const caja = lugar.querySelector('[data-historial]');
+    try {
+      const filas = await get(`/reservas/${id}/historial`);
+      if (caja.isConnected) caja.innerHTML = String(lineaDeTiempo([...filas].reverse(), { nombres }));
+    } catch (err) {
+      caja.innerHTML = String(html`<p class="secundario">No se pudo cargar el historial: ${err.message}</p>`);
+    }
   };
 
   // ------------------------------------------------------------ cobrar (RN05, RN15, RF17)
@@ -114,7 +164,7 @@ export default async function reservaDetalle(lugar, { parametros }) {
     const montoInicial = r.estado === 'Pendiente' ? faltaSenia || r.saldo : r.saldo;
     const filaMedio = (monto = '') => html`<div class="filas" data-detalle>
       <label class="campo"><span>Medio</span><select name="idTipoPago">${opciones(tiposPago, (t) => t.idTipoPago, (t) => t.nombre, tiposPago[0]?.idTipoPago)}</select></label>
-      <label class="campo"><span>Monto</span><input name="monto" type="number" min="1" step="1" inputmode="numeric" value="${monto}" required /></label>
+      <label class="campo"><span>Monto ($)</span><input name="monto" data-validar="entero" data-min="1" data-max="100000000" value="${monto}" required placeholder="Solo números" /></label>
     </div>`;
 
     return abrirVentana({
@@ -123,7 +173,8 @@ export default async function reservaDetalle(lugar, { parametros }) {
         <div class="filas">
           <label class="campo"><span>Concepto</span>
             <select name="concepto">${opciones(['Seña', 'Pago a cuenta', 'Saldo'], (c) => c, (c) => c, conceptoInicial)}</select></label>
-          <label class="campo"><span>N.º de ticket</span><input name="nroTicket" maxlength="30" placeholder="Opcional" /></label>
+          <label class="campo"><span>N.º de ticket</span><input name="nroTicket" data-validar="ticket" placeholder="Por ejemplo, 5091" />
+            <small>El del talonario. Un ticket no se usa dos veces (RN32).</small></label>
         </div>
         <fieldset><legend>Cómo paga</legend>
           <div class="formulario" data-detalles>${filaMedio(montoInicial)}</div>
@@ -137,7 +188,7 @@ export default async function reservaDetalle(lugar, { parametros }) {
         </div>
       </form>`,
       alAbrir: (ventana, cerrar) => {
-        const form = ventana.querySelector('form');
+        const form = validarEnVivo(ventana.querySelector('form'));
         const resumen = form.querySelector('[data-resumen-pago]');
         const leerDetalles = () =>
           [...form.querySelectorAll('[data-detalle]')].map((fila) => ({
@@ -165,9 +216,20 @@ export default async function reservaDetalle(lugar, { parametros }) {
           e.preventDefault();
           const caja = form.querySelector('[data-error]');
           limpiarError(caja);
+          if (!formularioValido(form)) return mostrarError(caja, { message: 'Revisá los datos marcados en rojo.' });
           const v = leerFormulario(form);
           const detalles = leerDetalles().filter((d) => d.monto > 0);
           if (!detalles.length) return mostrarError(caja, { message: 'Indicá el monto.' });
+          // Un pago es plata que entra y no se puede corregir después (RN32): se confirma antes.
+          const total = detalles.reduce((s, d) => s + d.monto, 0);
+          const medios = detalles.map((d) => `${tiposPago.find((t) => t.idTipoPago === d.idTipoPago)?.nombre}: ${plata(d.monto)}`).join(', ');
+          const si = await confirmar({
+            titulo: 'Confirmar el pago',
+            texto: `${v.concepto} de ${plata(total)} (${medios})${v.nroTicket ? `, ticket ${v.nroTicket}` : ''}. ` +
+              'El pago queda a tu nombre y no se puede modificar ni borrar. ¿Lo registro?',
+            boton: 'Registrar el pago',
+          });
+          if (!si) return;
           try {
             const antes = reserva.estado;
             reserva = await mientrasEspera(form.querySelector('button[type=submit]'), () =>
@@ -177,7 +239,7 @@ export default async function reservaDetalle(lugar, { parametros }) {
             avisar(antes === 'Pendiente' && reserva.estado === 'Confirmada' ? 'Pago registrado. La reserva quedó confirmada.' : 'Pago registrado.');
             dibujar();
           } catch (err) {
-            mostrarError(caja, err);
+            mostrarErrorEnFormulario(form, caja, err);
           }
         });
       },
@@ -204,12 +266,13 @@ export default async function reservaDetalle(lugar, { parametros }) {
               se vuelve a controlar que esté libre (RN01).</p>`}
         ${camposHorario({ fecha: isoDia(inicio), desde: hora(inicio), hasta: hora(fin) })}
         ${conEvento ? html`<div class="filas">
-            <label class="campo"><span>${r.eventoOficial ? 'Nombre de la actividad' : 'Tipo de evento'}</span><input name="tipoEvento" maxlength="60" value="${r.tipoEvento ?? ''}" ${r.eventoOficial ? 'required' : ''} /></label>
-            <label class="campo"><span>Invitados</span><input name="cantidadInvitados" type="number" min="1" max="5000" value="${r.cantidadInvitados ?? ''}" /></label>
-            <label class="campo"><span>Ingreso para decorar</span><input name="decoracionFecha" type="date" value="${deco ? isoDia(deco) : ''}" /></label>
-            <label class="campo"><span>Hora de ingreso</span><input name="decoracionHora" type="time" step="1800" value="${deco ? hora(deco) : ''}" /></label>
+            <label class="campo"><span>${r.eventoOficial ? 'Nombre de la actividad' : 'Tipo de evento'}</span><input name="tipoEvento" maxlength="60" data-validar="texto" value="${r.tipoEvento ?? ''}" ${r.eventoOficial ? 'required' : ''} /></label>
+            <label class="campo"><span>Invitados</span><input name="cantidadInvitados" data-validar="entero" data-min="1" data-max="5000" value="${r.cantidadInvitados ?? ''}" placeholder="Solo números" /></label>
           </div>
-          <label class="campo"><span>Cómo quieren el armado</span><textarea name="detalleArmado" maxlength="500">${r.detalleArmado ?? ''}</textarea></label>`
+          <h3 class="subtitulo">Armado</h3>
+          ${camposArmado(r)}
+          <h3 class="subtitulo">Decoración</h3>
+          ${camposDecoracion({ lleva: r.llevaDecoracion, fecha: deco ? isoDia(deco) : '', hora: deco ? hora(deco) : '' })}`
         : ''}
         <div data-error hidden></div>
         <div class="acciones">
@@ -218,7 +281,8 @@ export default async function reservaDetalle(lugar, { parametros }) {
         </div>
       </form>`,
       alAbrir: (ventana, cerrar) => {
-        const form = ventana.querySelector('form');
+        const form = validarEnVivo(ventana.querySelector('form'));
+        if (conEvento) engancharArmadoYDecoracion(form, () => r.espacios.reduce((s, e) => s + (espaciosTodos.find((x) => x.idEspacio === e.idEspacio)?.capacidad ?? 0), 0) || null);
         leerHorario(form);
         form.addEventListener('input', () => leerHorario(form));
         form.addEventListener('submit', async (e) => {
@@ -227,7 +291,11 @@ export default async function reservaDetalle(lugar, { parametros }) {
           limpiarError(caja);
           const horario = leerHorario(form);
           if (!horario) return mostrarError(caja, { message: 'Completá la fecha y el horario.' });
+          if (!formularioValido(form)) return mostrarError(caja, { message: 'Revisá los datos marcados en rojo.' });
           const v = leerFormulario(form);
+          const armado = conEvento ? leerArmadoYDecoracion(v) : leerArmadoYDecoracion({});
+          if ((armado.cantidadMesas === null) !== (armado.sillasPorMesa === null))
+            return mostrarError(caja, { message: 'En el armado, elegí las dos cosas: cuántas mesas y cuántas sillas por mesa (RN28).' });
           try {
             reserva = await mientrasEspera(form.querySelector('button[type=submit]'), () =>
               put(`/reservas/${r.idReserva}`, {
@@ -235,15 +303,15 @@ export default async function reservaDetalle(lugar, { parametros }) {
                 fechaHoraFin: horario.fin,
                 tipoEvento: conEvento ? v.tipoEvento || null : null,
                 cantidadInvitados: conEvento && v.cantidadInvitados ? Number(v.cantidadInvitados) : null,
-                detalleArmado: conEvento ? v.detalleArmado || null : null,
-                ingresoDecoracion: conEvento && v.decoracionFecha && v.decoracionHora ? aApi(v.decoracionFecha, v.decoracionHora) : null,
+                ...armado,
               }),
             );
             cerrar(true);
-            avisar(otraFecha ? `Reserva pasada al ${rango(reserva.fechaHoraInicio, reserva.fechaHoraFin)}.` : 'Reserva modificada.');
+            const cambioElPrecio = reserva.montoTotal !== r.montoTotal ? ` El total pasó de ${plata(r.montoTotal)} a ${plata(reserva.montoTotal)}.` : '';
+            avisar((otraFecha ? `Reserva pasada al ${rango(reserva.fechaHoraInicio, reserva.fechaHoraFin)}.` : 'Reserva modificada.') + cambioElPrecio);
             dibujar();
           } catch (err) {
-            mostrarError(caja, err);
+            mostrarErrorEnFormulario(form, caja, err);
             if (err.regla === 'RN01' && err.datos?.conflictos?.length) {
               caja.querySelector('.error').insertAdjacentHTML(
                 'beforeend',
@@ -280,13 +348,23 @@ export default async function reservaDetalle(lugar, { parametros }) {
         },
       });
     } else {
-      const texto = `La reserva ${r.idReserva} de ${r.cliente} se cancela y el horario queda libre.`;
-      eleccion = (await confirmar({ titulo: 'Cancelar la reserva', texto, boton: 'Cancelar la reserva', peligro: true })) ? 'cancelar' : null;
+      eleccion = 'cancelar';
     }
     if (eleccion === 'otra-fecha') return modificar({ otraFecha: true });
     if (eleccion !== 'cancelar') return;
+    // RN31: quién la cancela queda en el historial; el motivo, si lo escriben.
+    const confirmacion = await confirmarConMotivo({
+      titulo: 'Cancelar la reserva',
+      texto: r.totalPagado > 0
+        ? `La reserva ${r.idReserva} de ${r.cliente} se cancela, el horario queda libre y lo pagado (${plata(r.totalPagado)}) no se devuelve.`
+        : `La reserva ${r.idReserva} de ${r.cliente} se cancela y el horario queda libre.`,
+      boton: 'Cancelar la reserva',
+      peligro: true,
+      ayuda: 'Por ejemplo: «Avisó por teléfono que no viene». Queda en el historial con tu usuario.',
+    });
+    if (!confirmacion) return;
     try {
-      reserva = await borrar(`/reservas/${r.idReserva}`);
+      reserva = await borrar(`/reservas/${r.idReserva}${consulta({ motivo: confirmacion.motivo })}`);
       avisar('Reserva cancelada.');
       dibujar();
     } catch (err) {

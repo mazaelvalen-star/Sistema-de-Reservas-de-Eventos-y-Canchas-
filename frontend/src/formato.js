@@ -79,5 +79,11 @@ export function fechaCorta(texto) {
 
 export const horasEntre = (inicio, fin) => (leerFecha(fin) - leerFecha(inicio)) / 3_600_000;
 
+/** Fecha y hora completas, para el historial: "01/12/2026 23:07" */
+export function fechaYHora(texto) {
+  const f = leerFecha(texto);
+  return f ? `${dos(f.getDate())}/${dos(f.getMonth() + 1)}/${f.getFullYear()} ${hora(f)}` : '';
+}
+
 export const nombreTipo = { Salon: 'Salón', Quincho: 'Quincho', Cantina: 'Cantina', Cancha: 'Cancha' };
 export const nombreCondicion = { Afiliado: 'Afiliado', NoAfiliado: 'No afiliado' };

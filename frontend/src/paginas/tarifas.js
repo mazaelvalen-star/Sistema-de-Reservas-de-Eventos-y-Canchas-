@@ -1,14 +1,18 @@
 // Tarifas (RF07, RF08, RF24): el precio de cada espacio para afiliados y para no afiliados.
 // En las canchas es el precio de una hora (RN07). Cambiar un precio no borra el anterior: queda
 // en el historial (RN27). Solo lo puede hacer un perfil con el permiso de tarifas (RN12).
+// Desde el 01/12/2026 ningún cambio pisa al anterior, aunque sea el mismo día: el historial guarda
+// la fecha y la hora de cada precio, quién lo cargó y el motivo (RN31). Antes de guardar, se
+// pregunta, porque el precio nuevo cambia el de las reservas que no están pagadas del todo (RN21).
 
 import { borrar, get, put } from '../api.js';
 import { claseTipo, ordenarEspacios } from '../componentes.js';
-import { fechaCorta, nombreCondicion, nombreTipo, plata } from '../formato.js';
+import { fechaYHora, nombreCondicion, nombreTipo, plata } from '../formato.js';
 import { html } from '../html.js';
 import { cabecera, ir } from '../navegacion.js';
 import { PERMISOS, puede } from '../sesion.js';
-import { abrirVentana, avisar, cargando, confirmar, limpiarError, mientrasEspera, mostrarError, vacio } from '../ui.js';
+import { abrirVentana, avisar, cargando, confirmar, limpiarError, mientrasEspera, mostrarError, mostrarErrorEnFormulario, vacio } from '../ui.js';
+import { formularioValido, validarEnVivo } from '../validacion.js';
 
 const condiciones = ['Afiliado', 'NoAfiliado'];
 
@@ -16,9 +20,12 @@ function cambiarTarifa(espacio, condicion, actual) {
   return abrirVentana({
     titulo: `${espacio.nombre}: tarifa de ${nombreCondicion[condicion].toLowerCase()}`,
     contenido: html`<form class="formulario" novalidate>
-      <label class="campo"><span>${espacio.tipo === 'Cancha' ? 'Precio por hora' : 'Precio por evento'}</span>
-        <input name="monto" type="number" min="1" step="1" inputmode="numeric" value="${actual?.monto ?? ''}" required /></label>
-      <p class="nota">El precio nuevo vale desde hoy y el anterior queda en el historial (RN27). Las reservas que todavía
+      <label class="campo"><span>${espacio.tipo === 'Cancha' ? 'Precio por hora ($)' : 'Precio por evento ($)'}</span>
+        <input name="monto" data-validar="entero" data-min="1" data-max="100000000" value="${actual?.monto ?? ''}" required placeholder="Solo números" /></label>
+      <label class="campo"><span>Motivo (opcional)</span>
+        <input name="motivo" maxlength="200" data-validar="libre" placeholder="Por ejemplo: aumento de diciembre" />
+        <small>Queda en el historial de cambios, junto con tu usuario.</small></label>
+      <p class="nota">El precio nuevo vale desde ahora y el anterior queda en el historial (RN27). Las reservas que todavía
         no están pagadas del todo pasan al precio nuevo; las pagadas conservan el suyo (RN21).</p>
       <div data-error hidden></div>
       <div class="acciones">
@@ -28,21 +35,30 @@ function cambiarTarifa(espacio, condicion, actual) {
       </div>
     </form>`,
     alAbrir: (ventana, cerrar) => {
-      const form = ventana.querySelector('form');
+      const form = validarEnVivo(ventana.querySelector('form'));
       const caja = form.querySelector('[data-error]');
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         limpiarError(caja);
+        if (!formularioValido(form)) return mostrarError(caja, { message: 'Revisá los datos marcados en rojo.' });
         const monto = Number(form.elements.monto.value);
-        if (!(monto > 0)) return mostrarError(caja, { message: 'El precio tiene que ser mayor a 0.' });
+        const motivo = form.elements.motivo.value.trim() || null;
+        const si = await confirmar({
+          titulo: 'Cambiar el precio',
+          texto: `${espacio.nombre}, ${nombreCondicion[condicion].toLowerCase()}: ${actual ? `de ${plata(actual.monto)} a ` : ''}${plata(monto)}` +
+            `${espacio.tipo === 'Cancha' ? ' por hora' : ''}, desde ahora. Las reservas que no están pagadas del todo pasan a este precio, ` +
+            'y en cada una queda anotado el cambio con tu usuario. ¿Lo guardo?',
+          boton: 'Guardar el precio',
+        });
+        if (!si) return;
         try {
           await mientrasEspera(form.querySelector('button[type=submit]'), () =>
-            put(`/espacios/${espacio.idEspacio}/tarifas/${condicion}`, { monto }),
+            put(`/espacios/${espacio.idEspacio}/tarifas/${condicion}`, { monto, motivo }),
           );
-          avisar('Precio guardado.');
+          avisar(`Precio guardado: ${plata(monto)}.`);
           cerrar(true);
         } catch (err) {
-          mostrarError(caja, err);
+          mostrarErrorEnFormulario(form, caja, err);
         }
       });
       form.querySelector('[data-quitar]')?.addEventListener('click', async () => {
@@ -77,11 +93,13 @@ async function verHistorial(espacio) {
             (t) => html`<tr>
               <td>${nombreCondicion[t.condicion]}</td>
               <td class="numero"><strong>${plata(t.monto)}</strong></td>
-              <td>${fechaCorta(t.fechaDesde)}</td>
-              <td>${t.fechaHasta ? fechaCorta(t.fechaHasta) : html`<span class="estado estado-confirmada">Vigente</span>`}</td>
+              <td>${fechaYHora(t.fechaDesde)}</td>
+              <td>${t.fechaHasta ? fechaYHora(t.fechaHasta) : html`<span class="estado estado-confirmada">Vigente</span>`}</td>
               <td>${t.registradaPor}</td>
             </tr>`,
-          )}</tbody></table></div>`
+          )}</tbody></table></div>
+          <p class="nota">Cada cambio es una fila, aunque haya dos en el mismo día: ningún precio se pisa ni se borra (RN27).
+            El motivo de cada cambio está en el historial de cambios.</p>`
       : vacio('Este espacio todavía no tiene precios.'),
   });
 }
@@ -96,7 +114,7 @@ export default async function tarifas(lugar) {
     const t = de(e.idEspacio, c);
     return html`<td class="numero">
       ${t ? html`<strong>${plata(t.monto)}</strong>${e.tipo === 'Cancha' ? html`<span class="secundario"> por hora</span>` : ''}
-          <br /><span class="secundario">desde el ${fechaCorta(t.fechaDesde)}</span>`
+          <br /><span class="secundario">desde el ${fechaYHora(t.fechaDesde)}</span>`
         : html`<span class="no-libre">Sin tarifa</span>`}
       ${gestiona ? html`<br /><button class="boton boton-chico boton-texto" data-cambiar="${e.idEspacio}" data-condicion="${c}">${t ? 'Cambiar' : 'Definir'}</button>` : ''}
     </td>`;
