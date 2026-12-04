@@ -406,7 +406,7 @@ CREATE TABLE recuperacion_clave (
   fecha_solicitud  DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
   vence            DATETIME          NOT NULL,
   intentos         TINYINT UNSIGNED  NOT NULL DEFAULT 0,
-  usado            BOOLEAN           NOT NULL DEFAULT FALSE,
+  usado            BOOLEAN           NOT NULL DEFAULT FALSE,   -- TRUE = ya no sirve: se usó, o se pidió uno nuevo
   CONSTRAINT pk_recuperacion_clave     PRIMARY KEY (id_recuperacion),
   CONSTRAINT fk_recuperacion_usuario   FOREIGN KEY (id_usuario) REFERENCES usuario (id_usuario),
   CONSTRAINT ck_recuperacion_vence     CHECK (vence > fecha_solicitud),

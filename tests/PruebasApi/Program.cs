@@ -814,6 +814,19 @@ await p.Post("REC-08", "RN29", "El mismo código no sirve dos veces", "/api/auth
     new { nombreUsuario = "ttorres", codigo = codigo ?? "", claveNueva = "Otra.Clave.2026" }, 422, j => Regla(j, "CODIGO"));
 await p.Post("REC-09", "RN29", "Entra con la clave nueva, que sabe solo él: no le pide cambiarla", "/api/auth/login",
     new { nombreUsuario = "ttorres", clave = "Recuperada.2026" }, 200, j => !j.GetProperty("usuario").GetProperty("debeCambiarClave").GetBoolean());
+// Dos pedidos seguidos, en el mismo segundo (un doble clic): los dos responden lo mismo, y solo vale el último
+// código. Antes, el segundo chocaba con ck_recuperacion_vence y respondía otra cosa, lo que además dejaba
+// saber que el usuario existe.
+var correosAntesDelDoble = Correos(carpetaDeCorreos).Count;
+await p.Post("REC-10", "RN29", "Pedir un código para admin", "/api/auth/recuperar", new { nombreUsuario = "admin" }, 202);
+await p.Post("REC-11", "RN29", "Pedir otro enseguida: la misma respuesta, no un error", "/api/auth/recuperar",
+    new { nombreUsuario = "admin" }, 202, j => Txt(j, "mensaje") == Txt(sinUsuario, "mensaje"));
+var codigosAdmin = Correos(carpetaDeCorreos).Skip(correosAntesDelDoble)
+    .Select(c => System.Text.RegularExpressions.Regex.Match(File.ReadAllText(c), @"código es: (\d{6})").Groups[1].Value).ToList();
+var primerCodigo = codigosAdmin.FirstOrDefault() ?? "";
+if (codigosAdmin.Count == 2 && codigosAdmin[0] == codigosAdmin[1]) primerCodigo = primerCodigo == "000000" ? "111111" : "000000";
+await p.Post("REC-12", "RN29", "El primer código quedó anulado por el segundo", "/api/auth/recuperar/confirmar",
+    new { nombreUsuario = "admin", codigo = primerCodigo, claveNueva = "Otra.Clave.2026" }, 422, j => Regla(j, "CODIGO"));
 for (var intento = 1; intento <= 4; intento++)
     await p.Post($"BLO-0{intento}", "RN30", $"Clave incorrecta, intento {intento} de 5", "/api/auth/login",
         new { nombreUsuario = "ttorres", clave = $"mal-{intento}" }, 401, j => Regla(j, "CREDENCIALES"));

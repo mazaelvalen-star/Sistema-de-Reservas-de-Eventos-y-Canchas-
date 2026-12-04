@@ -162,9 +162,11 @@ public class AuthService
         if (pedidosRecientes >= _seguridad.CodigosPorHora)
             return respuesta;
 
-        // Un código nuevo anula los anteriores que no se usaron.
+        // Un código nuevo anula los anteriores que no se usaron: quedan marcados como usados. (No se les
+        // adelanta el vencimiento: dos pedidos en el mismo segundo dejarían «vence» igual a la fecha del
+        // pedido, y la base lo rechaza por ck_recuperacion_vence.)
         foreach (var anterior in await _db.RecuperacionesClave.Where(r => r.IdUsuario == usuario.IdUsuario && !r.Usado && r.Vence > ahora).ToListAsync())
-            anterior.Vence = ahora;
+            anterior.Usado = true;
 
         // RandomNumberGenerator, no Random: el código no se puede adivinar a partir de otros.
         var codigo = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
