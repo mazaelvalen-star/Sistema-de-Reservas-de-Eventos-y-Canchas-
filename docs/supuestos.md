@@ -15,9 +15,12 @@ sistema esté registrado y entre con su usuario y su clave (RN25): vuelven los u
 los permisos (RN19 y RN12), y A3 queda sin efecto. El 29/11/2026 respondió las últimas preguntas: la
 seña mínima depende del espacio (RN15), lo pagado no se devuelve y lo único que se ofrece es pasar la
 reserva a otra fecha (RN09), las actividades del gremio se anotan como evento oficial (RN24), un turno
-fijo no se da si alguna semana ya está ocupada (RN22) y la atención por WhatsApp sigue en pie (A2). Lo
-confirmado y lo que quedó sin efecto está al final, en [Confirmados](#confirmados) y
-[Descartados](#descartados).
+fijo no se da si alguna semana ya está ocupada (RN22) y la atención por WhatsApp sigue en pie (A2). El
+01/12/2026, en la presentación, la cátedra pidió correcciones: validar los números y los caracteres,
+que los clientes se den de baja en lugar de borrarse (RN11), el armado con sillas por mesa hasta 12
+(RN28), recuperar la clave (RN29), un historial de cambios con quién hizo cada cosa (RN31) y que al
+sistema «no se le encuentre la vuelta»: de ahí salen RN30 y RN32 a RN35. Lo confirmado y lo que quedó
+sin efecto está al final, en [Confirmados](#confirmados) y [Descartados](#descartados).
 
 ## Cómo se usa
 
@@ -44,9 +47,12 @@ Son las reglas que en el relevamiento figuran como «Pendiente».
 | --- | --- | --- | --- | --- |
 | RN03 | Rechaza la reserva si los invitados superan la capacidad sumada de los espacios elegidos. | `ReservaService.ValidarCapacidad` | Se quita la validación, o se compara contra un solo espacio. | Bajo |
 | RN10 | Cancelar no borra la reserva: pasa a `Cancelada`, libera el horario y sus pagos quedan registrados. | `ReservaService.CancelarAsync` | Si hubiera que borrarlas, se borran también sus pagos y se pierde el historial. | Medio |
-| RN11 | No deja eliminar un cliente que tiene reservas. | `ClienteService.EliminarAsync` y la clave foránea `fk_reserva_cliente` | Se agrega una baja lógica del cliente, con una columna `activo`. | Alto |
 | RN26 | Un empleado o un usuario no se borra: se da de baja. Dado de baja, no puede iniciar sesión y su token deja de valer en ese momento. Dar de baja a un empleado da de baja también su usuario. | `UsuarioService.DarDeBajaAsync`, `EmpleadoService.DarDeBajaAsync` y `AccesoService.CargarAsync`; las claves foráneas a `usuario` | Para borrarlos habría que decidir qué pasa con lo que registraron: hoy las claves foráneas no lo permiten. | Medio |
-| RN27 | Cuando un precio cambia, el anterior no se pisa: queda en el historial con las fechas en que valió. Si se corrige el mismo día, se cambia el precio nuevo y no se agrega otro. | `TarifaService.GuardarAsync`; tabla `tarifa` (`fecha_desde`, `fecha_hasta` y `uq_tarifa_vigente`) | Si el historial no les sirve, se vuelve a una sola fila por espacio y condición, como en el DER v6. | Alto |
+| RN27 | Cuando un precio cambia, el anterior no se pisa: queda en el historial con la fecha y la hora en que valió. Dos cambios el mismo día son dos precios distintos, y quitar una tarifa también la cierra sin borrarla (01/12/2026: antes, una corrección del mismo día pisaba el precio y no quedaba rastro). | `TarifaService.GuardarAsync` y `EliminarAsync`; tabla `tarifa` (`fecha_desde`, `fecha_hasta` y `uq_tarifa_vigente`) | Si el historial no les sirve, se vuelve a una sola fila por espacio y condición, como en el DER v6. | Alto |
+| RN32 | Un pago registrado no se modifica ni se borra: si hubo un error, queda a la vista. Un número de ticket no se usa en dos pagos. | `PagoService.RegistrarAsync`; `uq_pago_ticket` y los triggers `trg_pago_*` y `trg_detalle_pago_*` | Si hace falta corregir un pago mal cargado, se agrega una anulación (un movimiento en negativo, con su motivo y su usuario), nunca un cambio del pago: así queda el rastro. | Medio |
+| RN33 | Un evento oficial del gremio no se cobra, así que registrarlo pide un permiso aparte, `EVENTOS_OFICIALES`. En los datos iniciales lo tiene solo el perfil Administrador. | `ReservasController.Crear`; `Seguridad/Permisos.cs` | Si la administración también tiene que poder, se le da el permiso al perfil Administrativo desde la pantalla Usuarios, sin tocar el código. | Bajo |
+| RN34 | Si una reserva de cancha ya pagada del todo se alarga, las horas de más se cobran al precio vigente: el saldo vuelve a aparecer. Si se acorta, no se devuelve nada (RN09). | `ReservaService.ModificarAsync` | Si las horas de más no se cobran, se quita ese cálculo (pero entonces se podría pagar una hora y jugar tres). | Bajo |
+| RN35 | Una reserva que ya empezó no se modifica: si se pudiera pasar a otra fecha, lo que se pagó una vez se usaría dos veces. | `ReservaService.ModificarAsync` | Se quita el control, o se permite solo a un perfil con un permiso nuevo. | Bajo |
 
 ## Supuestos del modelo de datos
 
@@ -57,25 +63,27 @@ confirmó el complejo y S5 se descartó el 23/11/2026: hay turnos fijos, y el DE
 | Código | Qué hace hoy el sistema | Dónde está | Si el complejo dice otra cosa | Costo |
 | --- | --- | --- | --- | --- |
 | S4 | La afiliación es un dato del cliente. No se controla su vencimiento ni el grupo familiar. | Tabla `cliente`, columnas `es_afiliado` y `nro_afiliado` | Pasa a una tabla AFILIACION con su vigencia. | Alto |
-| S6 | Cada cliente tiene un solo domicilio, y no lo comparte con nadie. Lo mismo cada empleado. | Tabla `domicilio`; `ClienteService.CrearAsync` y `EmpleadoService.CrearAsync` | Si hace falta más de uno por persona, la clave foránea pasa a DOMICILIO. | Alto |
+| S6 | Cada cliente tiene un solo domicilio, y no lo comparte con nadie. Lo mismo cada empleado. Desde la v9 la clave foránea está en DOMICILIO (`id_cliente` o `id_empleado`, según `tipo_titular`), con `UNIQUE`. | Tabla `domicilio`; `ClienteService.CrearAsync` y `EmpleadoService.CrearAsync` | Si hace falta más de uno por persona, se quitan los `UNIQUE` de `domicilio.id_cliente` e `id_empleado`, y la API y las pantallas pasan a manejar una lista. | Medio |
 | S8 | Cada empleado tiene como mucho un usuario, y cada usuario un solo perfil. | Tabla `usuario`: `uq_usuario_empleado` e `id_perfil` | Si alguien necesita dos perfiles, la relación pasa a ser muchos a muchos, con una tabla USUARIO_PERFIL. | Alto |
 
 ## Supuestos del código
 
 Aparecieron al programar: son decisiones que el relevamiento no cubre. C2, C4 y C7 se resolvieron el
 23/11/2026; C1, C5, C9 y C11, el 25/11/2026, y C13, C14, C15 y C17, el 29/11/2026. C18 apareció al
-volver los usuarios, y C19, al programar las respuestas del 29/11/2026.
+volver los usuarios; C19, al programar las respuestas del 29/11/2026, y C20, con las correcciones del
+01/12/2026.
 
 | Código | Qué hace hoy el sistema | Dónde está | Si el complejo dice otra cosa | Costo |
 | --- | --- | --- | --- | --- |
 | C3 | La seña se puede completar en varios pagos. La reserva se confirma cuando lo pagado alcanza la seña mínima. | `PagoService.RegistrarAsync` | Se exige que el primer pago cubra la seña mínima. | Bajo |
 | C6 | Los espacios de una reserva no se cambian: se cancela y se registra otra. | `ReservaService.ModificarAsync` | Se permite cambiarlos y se recalcula el monto. | Medio |
-| C8 | El domicilio es obligatorio para registrar un cliente: calle, número y localidad. | `ClienteGuardarDto`; columna `cliente.id_domicilio` | Se vuelve opcional: la columna pasa a aceptar NULL. | Medio |
+| C8 | El domicilio es obligatorio para registrar un cliente: calle, número y localidad. | `ClienteGuardarDto`; la fila de `domicilio` con `tipo_titular` = Cliente (DER v9) | Se vuelve opcional en `ClienteGuardarDto`: desde la v9, la base ya acepta un cliente sin domicilio. | Bajo |
 | C10 | Cuando un monto se recalcula (RN21), nunca queda por debajo de lo que ya se pagó, y solo se recalculan las reservas que todavía no empezaron. | `ReservaService.ActualizarMontosAsync` y `ModificarAsync` | Se cambia la condición en esos dos métodos. | Bajo |
 | C12 | Una reserva pendiente que no recibe la seña en 72 horas pasa sola a `Vencida`. El complejo no reserva sin seña (RN06): la pendiente es solo el paso entre cargar la reserva y cargar su seña, que lo normal es hacer juntos. Si alguna queda sin seña, vence, para que no se acumulen. | `appsettings.json`, `Reglas:HorasVencimientoPendiente` | Se cambia el número de horas. Con 0, las pendientes no vencen. | Bajo |
 | C16 | Un turno fijo tiene reservadas las próximas 52 semanas, y el sistema las va renovando solo. Si al renovar una semana la cancha ya está ocupada en ese horario, esa semana se saltea (solo puede pasar si alguien reservó esa cancha a más de 52 semanas: al pactar el turno no puede haber semanas ocupadas, RN22). Al darlo de baja se cancelan las semanas que vienen, salvo las que ya se pagaron. | `TurnoFijoService` (`ExtenderAsync` y `DarDeBajaAsync`); `Reglas:SemanasTurnoFijo` | Las semanas se cambian en `appsettings.json`. Si la baja tiene que cancelar también las pagadas, se quita esa condición en `DarDeBajaAsync`. | Bajo |
 | C18 | Hay dos perfiles. El Administrador puede todo. El Administrativo registra clientes, reservas, turnos fijos y pagos, pero no cambia precios (RN12), espacios, medios de pago ni usuarios. Consultar no pide permiso. | `database/02_datos_iniciales.sql` (tabla `perfil_permiso`); `Seguridad/Permisos.cs` | Se cambia sin tocar el código, con `PUT /api/perfiles/{id}/permisos`, o se crea otro perfil con `POST /api/perfiles`. | Bajo |
 | C19 | La seña mínima de cada espacio es un monto que carga la administración, según su valor. Si una reserva junta varios espacios con seña (por ejemplo, el salón y un quincho), la mínima es la suma de las de cada uno, porque «la seña se calcula con todo» (C9). Los $50.000 de la entrevista son los del salón. | `CalculoDeSenia.Minima`; columna `espacio.senia_minima` | Si es un porcentaje del precio, se calcula en `CalculoDeSenia.Minima` y la columna sobra. Si cambia según la condición del cliente o con cada precio, pasa a la tabla `tarifa`. Si en una reserva de varios espacios vale la más alta y no la suma, se cambia el `Sum` por un `Max`. | Medio |
+| C20 | Una reserva lleva como mucho 50 mesas: la lista de la pantalla va de 1 a 50. El complejo no dijo cuántas mesas tiene. Las sillas por mesa van de 1 a 12 (RN28). | `ck_reserva_mesas` en la base; `ReservaModificarDto.CantidadMesas` en la API; `camposArmado` en `frontend/src/componentes.js` | Se cambia el 50 en esos tres lugares. | Bajo |
 
 ## Reglas candidatas que el sistema no aplica
 
@@ -115,9 +123,13 @@ marcada `[PRUEBA]`:
 - Las señas mínimas de los quinchos ($20.000) y de la cantina ($25.000). La del salón, $50.000, sale
   de la entrevista (C19). Las canchas no llevan seña (RN20).
 - Los medios de pago: Efectivo y Transferencia.
-- Los dos clientes y la reserva de ejemplo.
+- Los dos clientes y la reserva de ejemplo (15 mesas de 10 sillas, con decoración), y las seis filas del
+  historial de cambios de esa reserva: su alta, su espacio, el pago de la seña con sus dos medios y la
+  confirmación.
 - Los dos empleados y sus usuarios, `admin` (clave `Admin.2026`) y `administrativo` (clave `Atep.2026`).
-  En la base solo está el hash de cada clave. Qué permisos tiene cada perfil es C18.
+  En la base solo está el hash de cada clave. Qué permisos tiene cada perfil es C18. Sus emails
+  (`laura.diaz@ejemplo.com` y `pablo.ruiz@ejemplo.com`) son inventados: sirven para probar la
+  recuperación de la clave, que en la PC de desarrollo deja el correo en una carpeta (RN29).
 - La fecha desde la que valen las tarifas, el 16/10/2026: es la de la entrevista.
 
 ## Para preguntar cuando se pueda
@@ -132,6 +144,10 @@ Las preguntas del 23/11/2026, del 25/11/2026 y del 29/11/2026 ya tienen respuest
    (RN09)
 4. ¿Quiénes van a usar el sistema? ¿Todos pueden cargar precios, o solo el encargado? (C18 y RN12)
 5. ¿Les sirve que el sistema guarde los precios anteriores, con las fechas en que valieron? (RN27)
+6. ¿Cuántas mesas tiene el complejo para armar un evento? (C20)
+7. Si se carga mal un pago, ¿cómo lo corrigen hoy? El sistema no deja cambiarlo ni borrarlo. (RN32)
+8. ¿Quién puede anotar una actividad del gremio, que no se cobra? (RN33)
+9. Si alargan una reserva de cancha que ya pagaron, ¿se cobran las horas de más? (RN34)
 
 ## Confirmados
 
@@ -167,6 +183,13 @@ Al confirmar un supuesto, se mueve acá.
 | RN24 (era C14) | 29/11/2026 | Emiliano Lopez, desde el complejo | Las actividades del gremio se anotan como evento oficial, no a nombre de una persona. `reserva.sin_cargo` pasa a `evento_oficial` e `id_cliente` admite NULL (DER v8): un evento oficial no tiene cliente, no se cobra, no lleva seña y lleva el nombre de la actividad en `tipo_evento` (casos RES-28 a RES-31). |
 | RN22 (era C17) | 29/11/2026 | Emiliano Lopez, desde el complejo | Para dar un turno fijo no tiene que haber ninguna semana ya reservada. Nada que cambiar: el turno no se crea y la respuesta dice con qué reservas choca, para buscar otro horario (caso TUR-07). |
 | A2 | 29/11/2026 | Emiliano Lopez, desde el complejo, y el grupo | La atención por WhatsApp sigue en pie. El grupo decidió dejar para una versión futura la funcionalidad del entregable 5 (el asistente que responde consultas y deriva a una persona): por ahora la atención la hace una persona, por fuera del sistema. |
+| RN11 | 01/12/2026 | La cátedra, en la presentación | Un cliente no se borra: tiene un estado activo o inactivo (booleano), su fecha de alta y el usuario responsable del alta (DER v9). Se lo da de baja si no tiene reservas por delante; dado de baja, no se le registran reservas ni turnos fijos (lo frenan la API y dos triggers de la base), y se lo puede volver a dar de alta (casos CLI-11 a CLI-18). |
+| RN17 | 01/12/2026 | La cátedra, en la presentación | La decoración es un sí o no: `reserva.lleva_decoracion` (DER v9). Si es sí, hace falta el día y la hora de ingreso (casos ARM-01 y ARM-05 a ARM-07). |
+| RN28 | 01/12/2026 | La cátedra, en la presentación | El armado se elige de listas, como un enumerado: cuántas mesas (C20) y cuántas sillas por mesa, hasta 12. Columnas `cantidad_mesas` y `sillas_por_mesa` (DER v9); `detalle_armado` queda para lo que no entra en las listas (casos ARM-01 a ARM-04). |
+| RN29 | 01/12/2026 | La cátedra, en la presentación | Se tiene que poder recuperar la clave olvidada. Llega un código de 6 números al email del empleado (`empleado.email`, tabla `recuperacion_clave`); si no tiene email, el administrador le pone una clave temporal, que hay que cambiar al entrar (`usuario.debe_cambiar_clave`). Casos REC-01 a REC-12, USU-10 y USU-29 a USU-31. |
+| RN30 | 01/12/2026 | El grupo, a pedido de la cátedra («que no le encuentren la vuelta») | Después de 5 claves incorrectas seguidas, el usuario queda bloqueado 15 minutos (`usuario.intentos_fallidos` y `bloqueado_hasta`). El administrador lo puede destrabar poniéndole una clave temporal. Casos BLO-01 a BLO-10. |
+| RN31 | 01/12/2026 | La cátedra, en la presentación | Cada alta, cambio y baja queda en un historial con quién lo hizo, cuándo, los valores de antes y de después y el motivo, para que nadie pueda, por ejemplo, bajar un precio, cobrar y volver a subirlo sin que se vea. Tabla `historial_cambio`, que la base no deja modificar ni borrar (DER v9). Casos HIS-01 a HIS-10. |
+| RNF09 | 01/12/2026 | La cátedra, en la presentación | Los campos numéricos (DNI, teléfono, montos) no aceptan texto, y los de texto no aceptan caracteres que no van. Se controla en la pantalla, en la API y en la base (casos VAL-01 a VAL-15 y R39 a R53). |
 
 ## Descartados
 

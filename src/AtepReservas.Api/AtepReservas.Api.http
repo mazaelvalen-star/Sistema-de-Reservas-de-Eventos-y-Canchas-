@@ -155,7 +155,8 @@ Authorization: Bearer {{token}}
 GET {{api}}/clientes?dni=35222333
 Authorization: Bearer {{token}}
 
-### 17. Registrar una clienta afiliada con su domicilio → 201 (le toca el id 3)
+### 17. Registrar una clienta afiliada con su domicilio → 201 (le toca el id 3). Queda activa, con su fecha de alta
+###     y el usuario que la registró. El teléfono va solo con números (RNF09)
 POST {{api}}/clientes
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -164,7 +165,7 @@ Content-Type: application/json
   "dni": "28999111",
   "nombre": "Ana",
   "apellido": "Ruiz",
-  "telefono": "381-555-0003",
+  "telefono": "3815550003",
   "email": "ana.ruiz@ejemplo.com",
   "esAfiliado": true,
   "nroAfiliado": "AF-20001",
@@ -186,7 +187,7 @@ Content-Type: application/json
   "dni": "28999111",
   "nombre": "Ana",
   "apellido": "Ruiz",
-  "telefono": "381-555-0003",
+  "telefono": "3815550003",
   "domicilio": { "calle": "Las Heras", "numero": "450", "localidad": "Tafí Viejo" }
 }
 
@@ -199,7 +200,7 @@ Content-Type: application/json
   "dni": "27000111",
   "nombre": "Luis",
   "apellido": "Sosa",
-  "telefono": "381-555-0004",
+  "telefono": "3815550004",
   "esAfiliado": true,
   "domicilio": { "calle": "Maipú", "numero": "10", "localidad": "Yerba Buena" }
 }
@@ -213,7 +214,7 @@ Content-Type: application/json
   "dni": "27.000.111",
   "nombre": "Luis",
   "apellido": "Sosa",
-  "telefono": "381-555-0004"
+  "telefono": "3815550004"
 }
 
 ### 21. Modificar a la clienta 3: cambia el teléfono y el domicilio
@@ -225,17 +226,17 @@ Content-Type: application/json
   "dni": "28999111",
   "nombre": "Ana",
   "apellido": "Ruiz",
-  "telefono": "381-555-9999",
+  "telefono": "3815559999",
   "esAfiliado": true,
   "nroAfiliado": "AF-20001",
   "domicilio": { "calle": "San Martín", "numero": "S/N", "localidad": "Tafí Viejo" }
 }
 
-### 22. Eliminar a María (cliente 1), que tiene reservas → 409 RN11
+### 22. Dar de baja a María (cliente 1), que tiene una reserva por delante → 409 RN11: primero hay que cancelarla
 DELETE {{api}}/clientes/1
 Authorization: Bearer {{token}}
 
-### 23. Eliminar a la clienta 3, que no tiene reservas → 204
+### 23. Dar de baja a la clienta 3, que no tiene reservas → 204. No se borra: queda con "activo": false (RN11)
 DELETE {{api}}/clientes/3
 Authorization: Bearer {{token}}
 
@@ -252,22 +253,23 @@ Authorization: Bearer {{token}}
 GET {{api}}/espacios/1/tarifas
 Authorization: Bearer {{token}}
 
-### 26. Subir la tarifa de afiliados del salón a $400.000 → vale desde hoy; la anterior pasa al historial (RN27)
+### 26. Subir la tarifa de afiliados del salón a $400.000 → vale desde ahora; la anterior pasa al historial (RN27).
+###     El motivo es opcional y queda en el historial de cambios, con tu usuario (RN31)
 PUT {{api}}/espacios/1/tarifas/Afiliado
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{ "monto": 400000 }
+{ "monto": 400000, "motivo": "Aumento de diciembre" }
 
 ### 27. La reserva de ejemplo (id 1) tiene la seña pero no el total: pasa a $400.000 y el saldo a $225.000 (RN21)
 GET {{api}}/reservas/1
 Authorization: Bearer {{token}}
 
-### 27 bis. Historial de precios del salón para afiliados: el nuevo, vigente, y el anterior, que valió hasta ayer (RN27)
+### 27 bis. Historial de precios del salón para afiliados: el nuevo, vigente, y el anterior, que valió hasta el momento del cambio (RN27)
 GET {{api}}/espacios/1/tarifas/historial?condicion=Afiliado
 Authorization: Bearer {{token}}
 
-### 28. Quitar la tarifa de no afiliados de la cancha de pádel → 204. Queda en el historial, valiendo hasta ayer
+### 28. Quitar la tarifa de no afiliados de la cancha de pádel → 204. No se borra: queda en el historial, valiendo hasta ahora
 DELETE {{api}}/espacios/7/tarifas/NoAfiliado
 Authorization: Bearer {{token}}
 
@@ -463,7 +465,7 @@ Authorization: Bearer {{token}}
 GET {{api}}/permisos
 Authorization: Bearer {{token}}
 
-### 51. Registrar una empleada con su domicilio → 201 (le toca el id 3)
+### 51. Registrar una empleada con su domicilio y su email (para recuperar la clave) → 201 (le toca el id 3)
 POST {{api}}/empleados
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -472,12 +474,14 @@ Content-Type: application/json
   "dni": "36111222",
   "nombre": "Sofía",
   "apellido": "Herrera",
-  "telefono": "381-555-0103",
+  "telefono": "3815550103",
+  "email": "sofia.herrera@ejemplo.com",
   "cargo": "Recepcionista",
   "domicilio": { "calle": "Córdoba", "numero": "1200", "localidad": "San Miguel de Tucumán" }
 }
 
-### 52. Darle un usuario con el perfil Administrativo (2) → 201. La clave se guarda como hash
+### 52. Darle un usuario con el perfil Administrativo (2) → 201. La clave se guarda como hash, y es temporal:
+###     al entrar, el sistema le pide que la cambie (RN29)
 POST {{api}}/usuarios
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -515,3 +519,119 @@ Authorization: Bearer {{loginAdministrativo.response.body.$.token}}
 Content-Type: application/json
 
 { "claveActual": "Atep.2026", "claveNueva": "Atep.2026.nueva" }
+
+
+# ======================================================================
+#  CORRECCIONES DE LA CÁTEDRA (01/12/2026)
+# ======================================================================
+
+### 58. Un teléfono con letras → 400: el mensaje dice qué está mal en el campo "telefono" (RNF09)
+POST {{api}}/clientes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "dni": "40111222",
+  "nombre": "Carla",
+  "apellido": "Medina",
+  "telefono": "381 cinco",
+  "domicilio": { "calle": "Jujuy", "numero": "50", "localidad": "Tafí Viejo" }
+}
+
+### 59. Reserva con el armado elegido de las listas (4 mesas de 10 sillas) y decoración desde las 15 → 201 (RN28, RN17)
+# @name reservaArmado
+POST {{api}}/reservas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "idCliente": 2,
+  "idsEspacios": [3],
+  "fechaHoraInicio": "2027-05-15T21:00:00",
+  "fechaHoraFin": "2027-05-16T03:00:00",
+  "tipoEvento": "Casamiento",
+  "cantidadInvitados": 40,
+  "cantidadMesas": 4,
+  "sillasPorMesa": 10,
+  "detalleArmado": "Mesa dulce al fondo",
+  "llevaDecoracion": true,
+  "ingresoDecoracion": "2027-05-15T15:00:00"
+}
+
+### 60. Trece sillas por mesa → 400: cada mesa lleva como mucho 12 (RN28)
+POST {{api}}/reservas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "idCliente": 2,
+  "idsEspacios": [3],
+  "fechaHoraInicio": "2027-05-22T21:00:00",
+  "fechaHoraFin": "2027-05-23T03:00:00",
+  "cantidadMesas": 4,
+  "sillasPorMesa": 13
+}
+
+### 61. El historial de la reserva de ejemplo: su alta, su pago y el cambio de precio del paso 26, con quién lo hizo,
+###     los valores de antes y de después y el motivo (RN31)
+GET {{api}}/reservas/1/historial
+Authorization: Bearer {{token}}
+
+### 62. El historial de todo el sistema: los cambios de precio. Pide HISTORIAL_CONSULTAR (lo tiene el perfil Administrador)
+GET {{api}}/historial?tabla=tarifa
+Authorization: Bearer {{token}}
+
+### 63. El ticket del paso 4 en otro pago → 409 RN32: un ticket no se usa dos veces (la reserva 3 es la del paso 11)
+POST {{api}}/reservas/3/pagos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "concepto": "Seña",
+  "nroTicket": "0001-00000001",
+  "detalles": [ { "idTipoPago": 1, "monto": 20000 } ]
+}
+
+### 64. Un pago no se borra: no hay pedido para eso → 405 (y la base tampoco lo deja: RN32)
+DELETE {{api}}/reservas/1/pagos
+Authorization: Bearer {{token}}
+
+### 65. El administrativo quiere anotar un evento oficial, que no se cobra → 403 PERMISO: pide EVENTOS_OFICIALES (RN33)
+POST {{api}}/reservas
+Authorization: Bearer {{loginAdministrativo.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "eventoOficial": true,
+  "idsEspacios": [3],
+  "fechaHoraInicio": "2027-06-05T10:00:00",
+  "fechaHoraFin": "2027-06-05T13:00:00",
+  "tipoEvento": "Asamblea de delegados"
+}
+
+### 66. Pedir un código para recuperar la clave de «admin» → 202, con el mismo mensaje exista o no el usuario (RN29).
+###     Sin servidor de correo configurado, el correo queda como archivo en src/AtepReservas.Api/correos-de-prueba
+POST {{api}}/auth/recuperar
+Content-Type: application/json
+
+{ "nombreUsuario": "admin" }
+
+### 67. Poner una clave nueva con el código del correo → 204. Cambiá 000000 por los 6 números que llegaron.
+###     Desde ahí, admin entra con "Admin.2026.nueva" (para volver a la de siempre, recreá la base)
+POST {{api}}/auth/recuperar/confirmar
+Content-Type: application/json
+
+{ "nombreUsuario": "admin", "codigo": "000000", "claveNueva": "Admin.2026.nueva" }
+
+### 68. Clave incorrecta: mandalo cinco veces. A la quinta, el usuario queda bloqueado 15 minutos (RN30)
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "nombreUsuario": "administrativo", "clave": "no-es-esta" }
+
+### 69. El administrador lo destraba poniéndole una clave temporal → 204. Al entrar, tiene que cambiarla (RN29)
+PUT {{api}}/usuarios/2/clave
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "claveNueva": "Temporal.2026" }

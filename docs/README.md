@@ -6,8 +6,8 @@ Documentación técnica del Sistema de Reservas de Eventos y Canchas del Complej
 | --- | --- |
 | [requisitos.md](requisitos.md) | Qué hace el sistema: cada requisito con sus reglas de negocio, su lugar en la API y sus pruebas. |
 | [supuestos.md](supuestos.md) | Lo que está programado sin confirmar con el complejo, y dónde se cambia cada cosa. |
-| [modelo-relacional.md](modelo-relacional.md) | El modelo relacional (DER v8): cada tabla con su clave primaria y sus claves foráneas, cómo sale del DER y la normalización. |
-| [diccionario-de-datos.md](diccionario-de-datos.md) | Las 15 tablas de la base, columna por columna. |
+| [modelo-relacional.md](modelo-relacional.md) | El modelo relacional (DER v9): cada tabla con su clave primaria y sus claves foráneas, cómo sale del DER y la normalización. |
+| [diccionario-de-datos.md](diccionario-de-datos.md) | Las 17 tablas de la base, columna por columna, con sus restricciones y sus triggers. |
 | [bitacora.md](bitacora.md) | Qué se hizo y qué se decidió en cada sprint. |
 
 En el resto del repositorio:
@@ -22,9 +22,13 @@ En el resto del repositorio:
 El relevamiento (la entrevista, el acta y las reglas de negocio con su fuente) es un documento
 interno del equipo, porque nombra a personas del complejo. Se entrega en PDF.
 
-El diagrama entidad-relación es la versión 8, del 29/11/2026, en dos notaciones:
+El diagrama entidad-relación es la versión 9, del 01/12/2026, con las correcciones de la cátedra:
 
-- [der-chen-v8.png](der-chen-v8.png): como se hace en clase, con entidades (rectángulos), relaciones
-  (rombos), atributos (óvalos) y la cardinalidad (mín, máx) de cada lado. Se edita en draw.io con
-  [der-chen-v8.drawio](der-chen-v8.drawio).
-- [der-v8.png](der-v8.png): pata de gallo, con las tablas y columnas tal como quedan en MySQL.
+- [der-v9.png](der-v9.png): pata de gallo, con las tablas y columnas tal como quedan en MySQL. Lo
+  agregado o cambiado en la v9 lleva la marca `v9`. [der-v9.svg](der-v9.svg) es el mismo dibujo en
+  vectores.
+- [der-chen-v8.png](der-chen-v8.png): el conceptual de la v8, como se hace en clase, con entidades
+  (rectángulos), relaciones (rombos), atributos (óvalos) y la cardinalidad (mín, máx) de cada lado. Se
+  edita en draw.io con [der-chen-v8.drawio](der-chen-v8.drawio). Todavía no tiene los cambios de la
+  v9, que están en [modelo-relacional.md](modelo-relacional.md#qué-cambió-respecto-de-la-v8).
+- [der-v8.png](der-v8.png): el de pata de gallo de la v8, para comparar.
