@@ -24,6 +24,21 @@ public class ReglaNegocioException : Exception
     }
 }
 
+/// <summary>
+/// Se lanza cuando el perfil no tiene el permiso que pide la operación, en los casos que se
+/// deciden según lo que se manda (un evento oficial, RN33). Se responde 403, como los demás permisos.
+/// </summary>
+public class SinPermisoException : Exception
+{
+    public string Permiso { get; }
+
+    public SinPermisoException(string permiso, string? perfil)
+        : base(perfil is null ? $"Tu perfil no tiene el permiso {permiso}." : $"Tu perfil ({perfil}) no tiene el permiso {permiso}.")
+    {
+        Permiso = permiso;
+    }
+}
+
 /// <summary>Se lanza cuando se pide algo que no existe. Se responde 404.</summary>
 public class NoEncontradoException : Exception
 {

@@ -116,6 +116,7 @@ public class EspacioService
     private async Task ValidarNombreLibreAsync(string nombre, int? idActual)
     {
         // La base compara sin distinguir mayúsculas ni tildes: "Salon" choca con "Salón".
+        nombre = Texto.Limpio(nombre);
         var repetido = await _db.Espacios.AnyAsync(e => e.Nombre == nombre && e.IdEspacio != idActual);
         if (repetido)
             throw new ReglaNegocioException("DUPLICADO", $"Ya existe un espacio llamado «{nombre}».");
@@ -139,9 +140,9 @@ public class EspacioService
 
     private static void CopiarDatos(EspacioGuardarDto dto, Espacio espacio)
     {
-        espacio.Nombre = dto.Nombre.Trim();
+        espacio.Nombre = Texto.Limpio(dto.Nombre);
         espacio.Tipo = dto.Tipo!.Value;   // [Required] ya garantizó que viene
-        espacio.Descripcion = dto.Descripcion;
+        espacio.Descripcion = string.IsNullOrWhiteSpace(dto.Descripcion) ? null : dto.Descripcion.Trim();
         espacio.Capacidad = dto.Capacidad;
         espacio.Habilitado = dto.Habilitado;
         espacio.SeniaMinima = dto.SeniaMinima;

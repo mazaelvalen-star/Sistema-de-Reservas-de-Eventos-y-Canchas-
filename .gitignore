@@ -483,3 +483,7 @@ $RECYCLE.BIN/
 
 # Parches que se aplican con git am: una vez aplicados no hacen falta en el repositorio.
 *.patch
+
+# Los correos que la API guarda en vez de mandarlos cuando no hay servidor configurado (RN29).
+# Tienen códigos para recuperar claves: no van al repositorio.
+correos-de-prueba/

@@ -10,6 +10,8 @@ namespace AtepReservas.Api.Services;
 /// <summary>
 /// Empleados del complejo. Sigue el patrón de ClienteService: cada empleado tiene su domicilio
 /// en otra tabla, y los dos se guardan juntos (S6). Un empleado no se borra: se da de baja (RN26).
+/// Guarda su fecha de alta (cátedra, 01/12/2026) y su email, adonde le llega el código si se
+/// olvida la clave (RN29).
 /// </summary>
 public class EmpleadoService
 {
@@ -38,10 +40,16 @@ public class EmpleadoService
     {
         await ValidarDniLibreAsync(dto.Dni, idActual: null);
 
-        var empleado = new Empleado { Domicilio = new Domicilio(), Activo = true };
+        // Desde el DER v9 el domicilio dice de quién es: TipoTitular = Empleado y su id en id_empleado.
+        var empleado = new Empleado
+        {
+            Domicilio = new Domicilio { TipoTitular = TipoTitular.Empleado },
+            Activo = true,
+            FechaAlta = DateTime.Now,
+        };
         CopiarDatos(dto, empleado);
         _db.Empleados.Add(empleado);
-        await _db.SaveChangesAsync();   // el domicilio y el empleado, en una sola transacción
+        await _db.SaveChangesAsync();   // el empleado y su domicilio, en una sola transacción
 
         return ADto(empleado);
     }
@@ -104,26 +112,15 @@ public class EmpleadoService
     private static void CopiarDatos(EmpleadoGuardarDto dto, Empleado empleado)
     {
         empleado.Dni = dto.Dni;
-        empleado.Nombre = dto.Nombre.Trim();
-        empleado.Apellido = dto.Apellido.Trim();
-        empleado.Telefono = TextoONull(dto.Telefono);
-        empleado.Cargo = dto.Cargo.Trim();
-
-        var origen = dto.Domicilio!;   // [Required] ya garantizó que viene
-        var domicilio = empleado.Domicilio;
-        domicilio.Calle = origen.Calle.Trim();
-        domicilio.Numero = origen.Numero.Trim();
-        domicilio.PisoDepto = TextoONull(origen.PisoDepto);
-        domicilio.Barrio = TextoONull(origen.Barrio);
-        domicilio.Localidad = origen.Localidad.Trim();
-        domicilio.CodigoPostal = TextoONull(origen.CodigoPostal);
+        empleado.Nombre = Texto.Limpio(dto.Nombre);
+        empleado.Apellido = Texto.Limpio(dto.Apellido);
+        empleado.Telefono = Texto.LimpioONull(dto.Telefono);
+        empleado.Email = Texto.LimpioONull(dto.Email);
+        empleado.Cargo = Texto.Limpio(dto.Cargo);
+        ClienteService.CopiarDomicilio(dto.Domicilio!, empleado.Domicilio);   // [Required] ya garantizó que viene
     }
 
-    private static string? TextoONull(string? texto) =>
-        string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
-
     private static EmpleadoDto ADto(Empleado e) => new(
-        e.IdEmpleado, e.Dni, e.Nombre, e.Apellido, e.Telefono, e.Cargo, e.Activo, e.Usuario?.NombreUsuario,
-        new DomicilioDto(e.Domicilio.Calle, e.Domicilio.Numero, e.Domicilio.PisoDepto, e.Domicilio.Barrio,
-            e.Domicilio.Localidad, e.Domicilio.CodigoPostal));
+        e.IdEmpleado, e.Dni, e.Nombre, e.Apellido, e.Telefono, e.Email, e.Cargo, e.Activo, e.FechaAlta,
+        e.Usuario?.NombreUsuario, ClienteService.DomicilioADto(e.Domicilio));
 }

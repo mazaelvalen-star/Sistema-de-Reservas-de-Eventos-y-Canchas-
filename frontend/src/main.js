@@ -11,19 +11,21 @@ import '@fontsource/barlow-semi-condensed/600.css';
 import '@fontsource/barlow-semi-condensed/700.css';
 import './estilos.css';
 
-import { cuandoSePierdaLaSesion } from './api.js';
+import { cuandoHayaQueCambiarLaClave, cuandoSePierdaLaSesion } from './api.js';
 import { crudo, html } from './html.js';
 import { logoCancha } from './navegacion.js';
-import { cerrarSesion, haySesion, PERMISOS, puede, usuario } from './sesion.js';
+import { actualizarUsuario, cerrarSesion, debeCambiarClave, haySesion, PERMISOS, puede, usuario } from './sesion.js';
 
 import agenda from './paginas/agenda.js';
 import clientes from './paginas/clientes.js';
 import cuenta from './paginas/cuenta.js';
 import disponibilidad from './paginas/disponibilidad.js';
 import espacios from './paginas/espacios.js';
+import historial from './paginas/historial.js';
 import inicio from './paginas/inicio.js';
 import login from './paginas/login.js';
 import mediosPago from './paginas/medios-pago.js';
+import recuperar from './paginas/recuperar.js';
 import reservaDetalle from './paginas/reserva-detalle.js';
 import reservaNueva from './paginas/reserva-nueva.js';
 import reservas from './paginas/reservas.js';
@@ -33,6 +35,7 @@ import usuarios from './paginas/usuarios.js';
 
 const rutas = [
   { patron: /^\/login$/, pagina: login, publica: true },
+  { patron: /^\/recuperar$/, pagina: recuperar, publica: true }, // RN29: la clave olvidada
   { patron: /^\/$/, pagina: inicio, menu: '/' },
   { patron: /^\/agenda$/, pagina: agenda, menu: '/agenda' },
   { patron: /^\/reservas$/, pagina: reservas, menu: '/reservas' },
@@ -45,6 +48,7 @@ const rutas = [
   { patron: /^\/espacios$/, pagina: espacios, menu: '/espacios' },
   { patron: /^\/medios-de-pago$/, pagina: mediosPago, menu: '/medios-de-pago' },
   { patron: /^\/usuarios$/, pagina: usuarios, menu: '/usuarios', permiso: PERMISOS.usuarios },
+  { patron: /^\/historial$/, pagina: historial, menu: '/historial', permiso: PERMISOS.historial },
   { patron: /^\/cuenta$/, pagina: cuenta, menu: '/cuenta' },
 ];
 
@@ -60,6 +64,7 @@ const menu = [
   { ruta: '/espacios', texto: 'Espacios' },
   { ruta: '/medios-de-pago', texto: 'Medios de pago' },
   { ruta: '/usuarios', texto: 'Usuarios', permiso: PERMISOS.usuarios },
+  { ruta: '/historial', texto: 'Historial de cambios', permiso: PERMISOS.historial },
 ];
 
 const app = document.querySelector('#app');
@@ -71,6 +76,13 @@ cuandoSePierdaLaSesion((mensaje) => {
   if (!actual.startsWith('/login')) location.hash = `/login?volver=${encodeURIComponent(actual)}`;
 });
 
+// RN29: si la API dice que hay que cambiar la clave (el administrador le puso una temporal mientras
+// tenía la sesión abierta), se anota en la sesión y se va a «Mi cuenta».
+cuandoHayaQueCambiarLaClave(() => {
+  actualizarUsuario({ ...usuario(), debeCambiarClave: true });
+  if ((location.hash.slice(1) || '/') !== '/cuenta') location.hash = '/cuenta';
+});
+
 function leerDireccion() {
   const completa = location.hash.slice(1) || '/';
   const [camino, texto = ''] = completa.split('?');
@@ -79,7 +91,9 @@ function leerDireccion() {
 
 function marco(rutaDelMenu) {
   const u = usuario();
+  // Con una clave temporal no hay menú: lo único que se puede hacer es cambiarla (RN29).
   const enlaces = menu
+    .filter(() => !debeCambiarClave())
     .filter((m) => m.separador || !m.permiso || puede(m.permiso))
     .map((m) =>
       m.separador
@@ -125,6 +139,12 @@ async function mostrar() {
     const mensaje = mensajeDeLogin;
     mensajeDeLogin = null;
     await ruta.pagina(app, { consulta, mensaje });
+    return;
+  }
+
+  // RN29: con una clave temporal, la única pantalla es «Mi cuenta», hasta cambiarla.
+  if (debeCambiarClave() && camino !== '/cuenta') {
+    location.hash = '/cuenta';
     return;
   }
 

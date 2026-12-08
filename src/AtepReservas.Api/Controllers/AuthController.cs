@@ -6,7 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace AtepReservas.Api.Controllers;
 
 /// <summary>
-/// RN25: inicio de sesión. Es lo único de la API que se puede usar sin token.
+/// RN25: inicio de sesión. Es lo único de la API que se puede usar sin token, junto con la
+/// recuperación de la clave olvidada (RN29).
 /// </summary>
 [ApiController]
 [Route("api/auth")]
@@ -37,11 +38,37 @@ public class AuthController : ControllerBase
         return await _servicio.YoAsync();
     }
 
-    /// <summary>PUT /api/auth/clave con { "claveActual": "...", "claveNueva": "..." } → 204.</summary>
+    /// <summary>
+    /// PUT /api/auth/clave con { "claveActual": "...", "claveNueva": "..." } → 204. Con esto también
+    /// se reemplaza la clave temporal que puso el administrador (RN29).
+    /// </summary>
     [HttpPut("clave")]
     public async Task<IActionResult> CambiarClave(CambioDeClaveDto dto)
     {
         await _servicio.CambiarClaveAsync(dto);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// RN29: POST /api/auth/recuperar con { "nombreUsuario": "admin" } → 202. Si el usuario tiene
+    /// email, le llega un código de 6 números. La respuesta es la misma exista o no el usuario.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("recuperar")]
+    public async Task<ActionResult<MensajeDto>> Recuperar(RecuperarClaveDto dto)
+    {
+        return Accepted(await _servicio.SolicitarRecuperacionAsync(dto));
+    }
+
+    /// <summary>
+    /// RN29: POST /api/auth/recuperar/confirmar con { "nombreUsuario", "codigo", "claveNueva" } → 204.
+    /// Con un código equivocado, vencido o ya usado, 422 con la regla CODIGO.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("recuperar/confirmar")]
+    public async Task<IActionResult> ConfirmarRecuperacion(ConfirmarRecuperacionDto dto)
+    {
+        await _servicio.ConfirmarRecuperacionAsync(dto);
         return NoContent();
     }
 }

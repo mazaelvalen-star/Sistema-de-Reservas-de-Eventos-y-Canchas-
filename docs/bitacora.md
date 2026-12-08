@@ -279,3 +279,81 @@ NuGet de verdad, antes de la entrega del 30/11/2026.
 - Preguntar las señas reales de cada quincho y de la cantina, y si se suman (C19).
 - Unir las ramas del TP2, TP3 y TP4 (`tp2-metodologia-strategy`, `tp3-refactor-code-review` y
   `tp4-suite-pruebas`): `docs/TP2` ya enlaza el código del patrón Strategy, que solo está en ellas.
+
+## Correcciones de la cátedra · 01/12/2026
+
+**Objetivo.** Aplicar las correcciones que hizo la cátedra en la presentación del 01/12/2026, y cerrar
+las formas de «encontrarle la vuelta» al sistema: que nadie pueda, por ejemplo, bajar el precio de un
+evento, cobrarlo y volver a subirlo sin que quede registrado.
+
+**Correcciones** (la cátedra, en la presentación)
+
+- Validar los campos numéricos y los caracteres: un DNI o un teléfono no aceptan texto.
+- Cliente: fecha de alta, usuario responsable y estado activo o inactivo, booleano.
+- Domicilio: un campo enumerado (Cliente o Empleado) y el id de esa persona.
+- Empleado: fecha de alta.
+- Armado: mesas y sillas como un enumerado, con hasta 12 sillas por mesa. Decoración: sí o no.
+- Un mensaje que diga qué pasó. El grupo lo resolvió con tres: el error al lado de cada campo, una
+  confirmación antes de las acciones importantes y un aviso al terminar.
+- Un historial de cambios que diga quién hizo cada cosa, y poder recuperar la clave olvidada.
+- Que lo que tiene que ser booleano sea booleano.
+
+**Hecho** (Matías Amarilla)
+
+- DER v9, con 17 tablas: CLIENTE suma `activo`, `fecha_alta` e `id_usuario_alta`; EMPLEADO, `email` y
+  `fecha_alta`; DOMICILIO dice de quién es (`tipo_titular`, `id_cliente`, `id_empleado`); RESERVA suma
+  `lleva_decoracion`, `cantidad_mesas` y `sillas_por_mesa`; USUARIO, lo necesario para la clave
+  temporal y el bloqueo. Tablas nuevas: `historial_cambio` y `recuperacion_clave`. El DER lógico
+  está en [der-v9.png](der-v9.png).
+- Validación de números y caracteres en la pantalla, en la API y en la base, con las mismas reglas
+  (RNF09). La API responde los errores de datos en español, uno por campo.
+- Historial de cambios (RN31): la API anota sola cada alta, cambio y baja, en la misma transacción que
+  el cambio, con el usuario, la hora, los valores de antes y de después y el motivo. Se ve en el
+  detalle de cada reserva, en la ficha de cada cliente y en la pantalla «Historial de cambios».
+- Recuperar la clave (RN29): un código de 6 números por email, o una clave temporal del administrador
+  que se cambia al entrar. Bloqueo de 15 minutos después de 5 claves incorrectas (RN30).
+- Clientes con baja lógica (RN11): no se borran, y a uno dado de baja no se le registran reservas.
+- Pantallas: validación mientras se escribe, confirmaciones, avisos, el armado con listas, la
+  decoración como casilla, el historial, la recuperación de la clave y «Mi cuenta» con la clave
+  temporal.
+- Pruebas: 242 de 242 casos automáticos (73 nuevos: VAL, ARM, HIS, FRA, REC, BLO y los nuevos de
+  CLI, TAR y USU), 57 de 57 restricciones de la base (R39 a R61, nuevas) y el recorrido de las
+  pantallas con un navegador automático contra la API real (MAN-03).
+
+**Vueltas que se cerraron**
+
+- Un precio corregido el mismo día pisaba al anterior, y quitar una tarifa ese mismo día la borraba:
+  no quedaba rastro. Ahora cada cambio es una fila con fecha y hora, y nada se borra (RN27).
+- Cualquiera que podía reservar podía anotar un evento oficial, que no se cobra. Ahora pide el permiso
+  `EVENTOS_OFICIALES` (RN33).
+- Una cancha pagada por una hora se podía alargar a tres sin pagar la diferencia (RN34).
+- Una reserva que ya se jugó se podía pasar a otra fecha y volver a usar lo pagado (RN35).
+- Un mismo ticket servía para dos pagos, y un pago se podía cambiar o borrar escribiendo en MySQL
+  (RN32: `UNIQUE` y triggers).
+- Se podía probar claves sin límite (RN30).
+- Con dos pedidos de código seguidos para el mismo usuario, la base rechazaba el segundo y la respuesta
+  distinta delataba que el usuario existía. Apareció al probar a mano y se corrigió (REC-10 a REC-12).
+- En las pantallas, si un campo mostraba un aviso y se tocaba enseguida «Guardar», el aviso se iba, el
+  botón se corría y el clic no llegaba. Ahora los mensajes de un campo se acomodan después del clic.
+
+**Decisiones**
+
+- Las mismas reglas en los tres lugares: la pantalla ayuda a escribir bien, la API explica qué está
+  mal y la base es la última barrera, por si alguien carga datos sin pasar por la API.
+- El historial lo escribe el `DbContext` al guardar, no cada service: así no hay forma de olvidarse de
+  anotar un cambio. La base no deja modificarlo ni borrarlo (triggers).
+- El detalle de cada cambio se guarda en JSON (la explicación está en el
+  [modelo relacional](modelo-relacional.md#normalización)).
+- Sin un servidor de correo configurado, la API deja cada correo como archivo en
+  `src/AtepReservas.Api/correos-de-prueba`, para poder probar la recuperación en la PC de desarrollo.
+- RN32 a RN35 son decisiones del grupo para cerrar esas vueltas: quedan en
+  [supuestos.md](supuestos.md#reglas-de-negocio-pendientes) para confirmarlas con el complejo. Aparece
+  C20 (hasta 50 mesas).
+
+**Quedó pendiente**
+
+- Pasar el DER conceptual (Chen) a la v9: el lógico ya está actualizado.
+- Preguntarle al complejo C20 y RN32 a RN35.
+- Configurar el servidor de correo del complejo para la recuperación de la clave (`Correo` en
+  `appsettings.json` y la clave con `dotnet user-secrets`).
+- Unir las ramas del TP2, TP3, TP4 y TP5.

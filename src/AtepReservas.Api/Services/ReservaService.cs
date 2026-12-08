@@ -1,4 +1,5 @@
 using System.Data;
+using AtepReservas.Api.Auditoria;
 using AtepReservas.Api.Data;
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Errors;
@@ -20,15 +21,17 @@ public class ReservaService
     private readonly EspacioService _espacios;
     private readonly TurnoFijoService _turnos;
     private readonly UsuarioActual _usuario;
+    private readonly RegistroDeCambios _registro;
 
     public ReservaService(AtepDbContext db, IOptions<ReglasOptions> reglas, EspacioService espacios,
-        TurnoFijoService turnos, UsuarioActual usuario)
+        TurnoFijoService turnos, UsuarioActual usuario, RegistroDeCambios registro)
     {
         _db = db;
         _reglas = reglas.Value;
         _espacios = espacios;
         _turnos = turnos;
         _usuario = usuario;
+        _registro = registro;
     }
 
     // ================================================================== consultas
@@ -224,6 +227,11 @@ public class ReservaService
             .FirstOrDefaultAsync(r => r.IdReserva == id)
             ?? throw new NoEncontradoException($"No existe la reserva {id}.");
         ValidarQueSigaVigente(reserva, "modificar");
+        // RN35 (01/12/2026): una reserva que ya empezó no se modifica. Si se pudiera, una reserva ya
+        // usada y pagada se podría pasar a otra fecha y usar dos veces.
+        if (reserva.FechaHoraInicio <= ahora)
+            throw new ReglaNegocioException("RN35",
+                $"La reserva {reserva.IdReserva} ya empezó: no se puede modificar ni pasar a otra fecha.");
         // RN24: un evento oficial se muestra con el nombre de la actividad: no puede quedar sin él.
         if (reserva.EventoOficial && string.IsNullOrWhiteSpace(dto.TipoEvento))
             throw new ReglaNegocioException("RN24",
@@ -237,6 +245,7 @@ public class ReservaService
         CalculoDeReserva.ValidarHorasEnteras(espacios, inicio, fin);                              // RN23
         await VerificarSuperposicionAsync(espacios, dto.IngresoDecoracion ?? inicio, fin, excluirReserva: id); // RN01, RN17
 
+        var horasAntes = (reserva.FechaHoraFin - reserva.FechaHoraInicio).TotalHours;
         reserva.FechaHoraInicio = inicio;
         reserva.FechaHoraFin = fin;
         CopiarDatosDelEvento(dto, reserva);
@@ -248,13 +257,33 @@ public class ReservaService
         // RN09 (29/11/2026): pasar la reserva a otra fecha es lo que se ofrece en vez de devolver lo
         // pagado. Los pagos quedan en la reserva; si estaba pagada del todo, el precio no cambia.
         var pagado = await PagadoAsync(id);
-        if (!reserva.EventoOficial && pagado < reserva.MontoTotal)
+        if (!reserva.EventoOficial)
         {
             var cliente = await _db.Clientes.FindAsync(reserva.IdCliente);
             var condicion = cliente!.EsAfiliado ? CondicionTarifaria.Afiliado : CondicionTarifaria.NoAfiliado;
             var tarifas = await TarifasAsync(idsEspacios, condicion);
-            if (espacios.All(e => tarifas.Any(t => t.IdEspacio == e.IdEspacio)))
-                reserva.MontoTotal = Math.Max(CalculoDeReserva.Monto(espacios, tarifas, inicio, fin), pagado);
+            if (pagado < reserva.MontoTotal)
+            {
+                if (espacios.All(e => tarifas.Any(t => t.IdEspacio == e.IdEspacio)))
+                    reserva.MontoTotal = Math.Max(CalculoDeReserva.Monto(espacios, tarifas, inicio, fin), pagado);
+            }
+            else
+            {
+                // RN34 (01/12/2026): ya pagada del todo, el precio quedó fijo para lo que se pagó.
+                // Pero si ahora usa más horas de cancha, las horas de más se cobran con la tarifa
+                // vigente: si no, se pagaría una hora y se jugarían tres. Aparece un saldo.
+                var horasDeMas = (decimal)((fin - inicio).TotalHours - horasAntes);
+                var canchas = espacios.Where(e => e.Tipo == TipoEspacio.Cancha).ToList();
+                if (horasDeMas > 0 && canchas.Count > 0)
+                {
+                    var sinTarifa = canchas.Where(c => tarifas.All(t => t.IdEspacio != c.IdEspacio)).Select(c => c.Nombre).ToList();
+                    if (sinTarifa.Count > 0)
+                        throw new ReglaNegocioException("RN07",
+                            $"No hay tarifa para cobrar las horas de más en: {string.Join(", ", sinTarifa)}.",
+                            StatusCodes.Status422UnprocessableEntity);
+                    reserva.MontoTotal += canchas.Sum(c => tarifas.First(t => t.IdEspacio == c.IdEspacio).Monto) * horasDeMas;
+                }
+            }
         }
 
         await _db.SaveChangesAsync();
@@ -272,7 +301,7 @@ public class ReservaService
     /// están. Lo único que se ofrece es pasar la reserva a otra fecha (ModificarAsync).
     /// Una semana de un turno fijo se cancela igual: si avisan que no van, no pagan nada (RN22).
     /// </summary>
-    public async Task<ReservaDetalleDto> CancelarAsync(int id)
+    public async Task<ReservaDetalleDto> CancelarAsync(int id, string? motivo = null)
     {
         await MarcarVencidasAsync();
 
@@ -281,7 +310,9 @@ public class ReservaService
         ValidarQueSigaVigente(reserva, "cancelar");
 
         reserva.Estado = EstadoReserva.Cancelada;
-        await _db.SaveChangesAsync();
+        // RN31: quién la canceló y cuándo quedan en el historial; el motivo, si lo escribieron.
+        using (_registro.ConMotivo(motivo))
+            await _db.SaveChangesAsync();
 
         return await ObtenerAsync(id);
     }
@@ -310,11 +341,28 @@ public class ReservaService
         if (idsVencidas.Count == 0)
             return;
 
-        // Se actualizan por id, y solo las que siguen pendientes: si justo se registró la seña de
-        // alguna, ya está confirmada y no se toca. ExecuteUpdate manda un solo UPDATE a MySQL.
-        await _db.Reservas
-            .Where(r => idsVencidas.Contains(r.IdReserva) && r.Estado == EstadoReserva.Pendiente)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Estado, EstadoReserva.Vencida));
+        // Se actualizan de a una, y solo si sigue pendiente: si justo se registró la seña de alguna,
+        // ya está confirmada y no se toca. RN31: cada una que vence queda en el historial como un
+        // cambio del sistema. ExecuteUpdate no pasa por SaveChanges, así que la fila se arma acá, y
+        // las dos cosas van en la misma transacción.
+        await using var transaccion = _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted)
+            : null;
+        using (_registro.ComoSistema($"Venció sin seña: pasaron {_reglas.HorasVencimientoPendiente} horas desde que se registró (C12)"))
+        {
+            foreach (var id in idsVencidas)
+            {
+                var cambiadas = await _db.Reservas
+                    .Where(r => r.IdReserva == id && r.Estado == EstadoReserva.Pendiente)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Estado, EstadoReserva.Vencida));
+                if (cambiadas == 1)
+                    _db.HistorialCambios.Add(_registro.Fila("reserva", id, id, AccionHistorial.Modificacion,
+                        new CampoCambiado("estado", nameof(EstadoReserva.Pendiente), nameof(EstadoReserva.Vencida))));
+            }
+            await _db.SaveChangesAsync();
+        }
+        if (transaccion is not null)
+            await transaccion.CommitAsync();
     }
 
     // ================================================================== reglas
@@ -522,10 +570,29 @@ public class ReservaService
 
     private static void CopiarDatosDelEvento(ReservaModificarDto dto, Reserva reserva)
     {
+        // RN17 (cátedra, 01/12/2026): la decoración es un sí/no; si es sí, desde cuándo. Si no lo
+        // mandan, se deduce de si mandaron la hora de ingreso.
+        var decoran = dto.LlevaDecoracion ?? dto.IngresoDecoracion is not null;
+        if (decoran && dto.IngresoDecoracion is null)
+            throw new ReglaNegocioException("RN17", "Indicá el día y la hora en que ingresan a decorar.",
+                StatusCodes.Status400BadRequest);
+        if (!decoran && dto.IngresoDecoracion is not null)
+            throw new ReglaNegocioException("RN17",
+                "Hay una hora de ingreso para decorar, pero dice que no decoran: marcá que ingresan a decorar o sacá la hora.",
+                StatusCodes.Status400BadRequest);
+        // RN16 y RN28: el armado se elige de dos listas, que van juntas: cuántas mesas y cuántas
+        // sillas lleva cada una (hasta 12).
+        if ((dto.CantidadMesas is null) != (dto.SillasPorMesa is null))
+            throw new ReglaNegocioException("RN28", "Indicá las dos cosas del armado: cuántas mesas y cuántas sillas por mesa.",
+                StatusCodes.Status400BadRequest);
+
+        reserva.LlevaDecoracion = decoran;
         reserva.IngresoDecoracion = dto.IngresoDecoracion;
-        reserva.TipoEvento = dto.TipoEvento?.Trim();
+        reserva.TipoEvento = Texto.LimpioONull(dto.TipoEvento);
         reserva.CantidadInvitados = dto.CantidadInvitados;
-        reserva.DetalleArmado = dto.DetalleArmado?.Trim();
+        reserva.CantidadMesas = dto.CantidadMesas;
+        reserva.SillasPorMesa = dto.SillasPorMesa;
+        reserva.DetalleArmado = string.IsNullOrWhiteSpace(dto.DetalleArmado) ? null : dto.DetalleArmado.Trim();
     }
 
     private ReservaDetalleDto ADetalle(Reserva r)
@@ -537,9 +604,12 @@ public class ReservaService
             Titular(r),
             r.FechaHoraInicio,
             r.FechaHoraFin,
+            r.LlevaDecoracion,
             r.IngresoDecoracion,
             r.TipoEvento,
             r.CantidadInvitados,
+            r.CantidadMesas,
+            r.SillasPorMesa,
             r.DetalleArmado,
             r.IdTurnoFijo,
             r.Estado,

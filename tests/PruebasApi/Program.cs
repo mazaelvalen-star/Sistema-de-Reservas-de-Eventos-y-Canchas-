@@ -23,6 +23,10 @@ using System.Text.Json;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 var url = args.Length > 0 ? args[0] : "http://localhost:5080";
+// RN29: sin servidor de correo, la API guarda cada correo como archivo en esta carpeta. Las pruebas
+// de recuperación de clave leen de ahí el código (segundo argumento, o la carpeta de siempre).
+var carpetaDeCorreos = args.Length > 1 ? args[1]
+    : Environment.GetEnvironmentVariable("ATEP_CORREOS") ?? Path.Combine("src", "AtepReservas.Api", "correos-de-prueba");
 // Dos clientes HTTP: «http» para los pedidos sueltos, siempre como el administrador, y el del
 // Probador, que en cada caso manda el token que diga p.Token (o ninguno, si es null).
 using var http = new HttpClient { BaseAddress = new Uri(url) };
@@ -44,7 +48,6 @@ const int Efectivo = 1, Transferencia = 2;
 const int PerfilAdministrador = 1, PerfilAdministrativo = 2;
 const string ClaveAdmin = "Admin.2026", ClaveAdministrativo = "Atep.2026";   // usuarios de prueba
 var hoy = DateTime.Today.ToString("yyyy-MM-dd");
-var ayer = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
 
 // ---------------------------------------------------------------- inicio de sesión y estado inicial
 string tokenAdmin;
@@ -101,10 +104,11 @@ Console.WriteLine();
 
 // ================================================================= INICIO DE SESIÓN
 p.Titulo("Inicio de sesión y permisos");
-await p.Post("SES-01", "RN25", "Iniciar sesión con usuario y clave: devuelve el token, el perfil y sus permisos", "/api/auth/login",
+await p.Post("SES-01", "RN25", "Iniciar sesión con usuario y clave: devuelve el token, el perfil y sus nueve permisos", "/api/auth/login",
     new { nombreUsuario = "admin", clave = ClaveAdmin }, 200,
     j => Token(j) is { Length: > 0 } && Txt(j.GetProperty("usuario"), "perfil") == "Administrador"
-         && j.GetProperty("usuario").GetProperty("permisos").GetArrayLength() == 7);
+         && j.GetProperty("usuario").GetProperty("permisos").GetArrayLength() == 9
+         && !j.GetProperty("usuario").GetProperty("debeCambiarClave").GetBoolean());
 var claveIncorrecta = await p.Post("SES-02", "RN25", "Clave incorrecta", "/api/auth/login",
     new { nombreUsuario = "admin", clave = "otra-clave" }, 401, j => Regla(j, "CREDENCIALES"));
 await p.Post("SES-03", "RN25", "Usuario que no existe: el mismo mensaje que con la clave incorrecta, así no se sabe qué usuarios hay",
@@ -164,32 +168,50 @@ await p.Get("CLI-03", "RF04", "Buscar por apellido sin tilde: «perez» encuentr
     j => j.GetArrayLength() == 1 && Txt(j[0], "nombre") == "Juan");
 var ana = new
 {
-    dni = "28999111", nombre = "Ana", apellido = "Ruiz", telefono = "381-555-0003", email = "ana.ruiz@ejemplo.com",
+    dni = "28999111", nombre = "Ana", apellido = "Ruiz", telefono = "3815550003", email = "ana.ruiz@ejemplo.com",
     esAfiliado = true, nroAfiliado = "AF-20001",
     domicilio = new { calle = "Las Heras", numero = "450", localidad = "Tafí Viejo" },
 };
-var idAna = Id(await p.Post("CLI-04", "RF03", "Registrar una clienta afiliada con su domicilio", "/api/clientes", ana, 201,
-    j => Txt(j.GetProperty("domicilio"), "localidad") == "Tafí Viejo" && Txt(j, "nroAfiliado") == "AF-20001"), "idCliente");
+var idAna = Id(await p.Post("CLI-04", "RF03", "Registrar una clienta afiliada con su domicilio: queda activa, con su fecha de alta y quién la registró",
+    "/api/clientes", ana, 201,
+    j => Txt(j.GetProperty("domicilio"), "localidad") == "Tafí Viejo" && Txt(j, "nroAfiliado") == "AF-20001"
+         && j.GetProperty("activo").GetBoolean() && Txt(j, "fechaAlta")!.StartsWith(hoy) && Txt(j, "registradoPor") == "admin"),
+    "idCliente");
 await p.Post("CLI-05", "RF03", "DNI que ya existe", "/api/clientes", ana, 409, j => Regla(j, "DUPLICADO"));
 await p.Post("CLI-06", "RN08", "Afiliado sin número de afiliado", "/api/clientes",
-    new { dni = "27000111", nombre = "Luis", apellido = "Sosa", telefono = "381-555-0004", esAfiliado = true,
+    new { dni = "27000111", nombre = "Luis", apellido = "Sosa", telefono = "3815550004", esAfiliado = true,
           domicilio = new { calle = "Maipú", numero = "10", localidad = "Yerba Buena" } }, 400, j => Regla(j, "RN08"));
 await p.Post("CLI-07", "RF03", "DNI con puntos", "/api/clientes",
-    new { dni = "27.000.111", nombre = "Luis", apellido = "Sosa", telefono = "381-555-0004",
-          domicilio = new { calle = "Maipú", numero = "10", localidad = "Yerba Buena" } }, 400);
+    new { dni = "27.000.111", nombre = "Luis", apellido = "Sosa", telefono = "3815550004",
+          domicilio = new { calle = "Maipú", numero = "10", localidad = "Yerba Buena" } }, 400, j => Campo(j, "dni"));
 await p.Post("CLI-08", "C8", "Cliente sin domicilio", "/api/clientes",
-    new { dni = "27000111", nombre = "Luis", apellido = "Sosa", telefono = "381-555-0004" }, 400);
+    new { dni = "27000111", nombre = "Luis", apellido = "Sosa", telefono = "3815550004" }, 400);
 await p.Put("CLI-09", "RF05", "Modificar teléfono y domicilio; al dejar de ser afiliada se quita el número",
     $"/api/clientes/{idAna}",
-    new { dni = "28999111", nombre = "Ana", apellido = "Ruiz", telefono = "381-555-9999", esAfiliado = false,
+    new { dni = "28999111", nombre = "Ana", apellido = "Ruiz", telefono = "3815559999", esAfiliado = false,
           nroAfiliado = "AF-20001", domicilio = new { calle = "San Martín", numero = "S/N", localidad = "Tafí Viejo" } }, 200,
-    j => Txt(j, "telefono") == "381-555-9999" && EsNull(j, "nroAfiliado") && Txt(j.GetProperty("domicilio"), "calle") == "San Martín");
+    j => Txt(j, "telefono") == "3815559999" && EsNull(j, "nroAfiliado") && Txt(j.GetProperty("domicilio"), "calle") == "San Martín");
 await p.Put("CLI-10", "RF05", "Cambiar el DNI por el de otro cliente", $"/api/clientes/{idAna}",
-    new { dni = "30111222", nombre = "Ana", apellido = "Ruiz", telefono = "381-555-9999",
+    new { dni = "30111222", nombre = "Ana", apellido = "Ruiz", telefono = "3815559999",
           domicilio = new { calle = "San Martín", numero = "S/N", localidad = "Tafí Viejo" } }, 409, j => Regla(j, "DUPLICADO"));
-await p.Delete("CLI-11", "RN11", "Eliminar un cliente que tiene reservas", $"/api/clientes/{Maria}", 409, j => Regla(j, "RN11"));
-await p.Delete("CLI-12", "RF06", "Eliminar un cliente sin reservas", $"/api/clientes/{idAna}", 204);
-await p.Get("CLI-13", "RF06", "El cliente eliminado ya no existe", $"/api/clientes/{idAna}", 404);
+await p.Delete("CLI-11", "RN11", "Dar de baja a un cliente que tiene una reserva por delante: primero hay que cancelarla",
+    $"/api/clientes/{Maria}", 409, j => Regla(j, "RN11"));
+await p.Delete("CLI-12", "RN11", "Dar de baja a un cliente sin reservas", $"/api/clientes/{idAna}", 204);
+await p.Get("CLI-13", "RN11", "El cliente no se borra: sigue existiendo, dado de baja (activo en false)", $"/api/clientes/{idAna}", 200,
+    j => !j.GetProperty("activo").GetBoolean() && Txt(j, "apellido") == "Ruiz");
+await p.Get("CLI-14", "RN11", "Entre los activos ya no aparece", "/api/clientes?activos=true", 200,
+    j => j.GetArrayLength() == 2 && j.EnumerateArray().All(c => Id(c, "idCliente") != idAna));
+await p.Post("CLI-15", "RN11", "A un cliente dado de baja no se le registran reservas (lo frena un trigger de la base)", "/api/reservas",
+    new { idCliente = idAna, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(9, 20), fechaHoraFin = F(9, 23) }, 422,
+    j => Regla(j, "RN11"));
+await p.Post("CLI-16", "RN11", "Ni turnos fijos", "/api/turnos-fijos",
+    new { idCliente = idAna, idEspacio = Padel, primerInicio = F(9, 21), primerFin = F(9, 22) }, 422, j => Regla(j, "RN11"));
+await p.Post("CLI-17", "RN11", "Un DNI que ya está, aunque el cliente esté de baja: se avisa que hay que volver a darlo de alta",
+    "/api/clientes", ana, 409, j => Regla(j, "DUPLICADO") && Txt(j, "detail")!.Contains("de baja"));
+await p.Put("CLI-18", "RN11", "Volver a darlo de alta", $"/api/clientes/{idAna}",
+    new { dni = "28999111", nombre = "Ana", apellido = "Ruiz", telefono = "3815559999", activo = true,
+          domicilio = new { calle = "San Martín", numero = "S/N", localidad = "Tafí Viejo" } }, 200,
+    j => j.GetProperty("activo").GetBoolean());
 
 // ================================================================= RESERVAS
 p.Titulo("Reservas");
@@ -369,13 +391,13 @@ await p.Get("TAR-02", "RF07", "Lista de precios para no afiliados", "/api/tarifa
     j => j.GetArrayLength() == 7);
 await p.Get("TAR-03", "S3", "Un espacio tiene dos tarifas, una por condición", $"/api/espacios/{Quincho1}/tarifas", 200,
     j => j.GetArrayLength() == 2);
-await p.Put("TAR-04", "RN27", "Cambiar un precio: el nuevo vale desde hoy y queda anotado quién lo cambió",
-    $"/api/espacios/{Quincho1}/tarifas/NoAfiliado", new { monto = 180000 }, 200,
-    j => Num(j, "monto") == 180000 && Txt(j, "fechaDesde") == hoy && EsNull(j, "fechaHasta") && Txt(j, "registradaPor") == "admin");
-await p.Get("TAR-05", "RN27", "El precio anterior no se pierde: queda en el historial, valiendo hasta ayer",
+await p.Put("TAR-04", "RN27", "Cambiar un precio: el nuevo vale desde ahora y queda anotado quién lo cambió",
+    $"/api/espacios/{Quincho1}/tarifas/NoAfiliado", new { monto = 180000, motivo = "Aumento de diciembre" }, 200,
+    j => Num(j, "monto") == 180000 && Txt(j, "fechaDesde")!.StartsWith(hoy) && EsNull(j, "fechaHasta") && Txt(j, "registradaPor") == "admin");
+await p.Get("TAR-05", "RN27", "El precio anterior no se pierde: queda en el historial, valiendo hasta el momento del cambio",
     $"/api/espacios/{Quincho1}/tarifas/historial?condicion=NoAfiliado", 200,
     j => j.GetArrayLength() == 2 && Num(j[0], "monto") == 180000 && EsNull(j[0], "fechaHasta")
-         && Num(j[1], "monto") == 150000 && Txt(j[1], "fechaHasta") == ayer);
+         && Num(j[1], "monto") == 150000 && Txt(j[1], "fechaHasta") == Txt(j[0], "fechaDesde"));
 await p.Get("TAR-06", "RN21", "La reserva pagada del todo conserva su precio ($150.000)", $"/api/reservas/{reservaJuan}", 200,
     j => Num(j, "montoTotal") == 150000);
 await p.Get("TAR-07", "RN21", "La reserva con seña pero con saldo pasa al precio nuevo ($180.000)", $"/api/reservas/{reservaJuan2}", 200,
@@ -384,12 +406,21 @@ await p.Post("TAR-08", "RN07", "Una reserva nueva usa la tarifa nueva ($180.000)
     new { idCliente = Juan, idsEspacios = new[] { Quincho1 }, fechaHoraInicio = F(3, 20), fechaHoraFin = F(3, 23) }, 201,
     j => Num(j, "montoTotal") == 180000);
 await p.Put("TAR-09", "RN27", "Cambiar el precio de la cantina para afiliados", $"/api/espacios/{Cantina}/tarifas/Afiliado",
-    new { monto = 160000 }, 200, j => Num(j, "monto") == 160000 && Txt(j, "fechaDesde") == hoy);
-await p.Put("TAR-10", "RN27", "Un segundo cambio el mismo día corrige ese precio en vez de agregar otro",
+    new { monto = 160000 }, 200, j => Num(j, "monto") == 160000 && Txt(j, "fechaDesde")!.StartsWith(hoy));
+await p.Put("TAR-10", "RN27", "Un segundo cambio el mismo día también es un precio nuevo: ninguno se pisa",
     $"/api/espacios/{Cantina}/tarifas/Afiliado", new { monto = 165000 }, 200, j => Num(j, "monto") == 165000);
-await p.Get("TAR-11", "RN27", "En el historial de la cantina hay dos precios, no tres",
+await p.Get("TAR-11", "RN27", "En el historial de la cantina están los tres precios, cada uno con su desde y su hasta",
     $"/api/espacios/{Cantina}/tarifas/historial?condicion=Afiliado", 200,
-    j => j.GetArrayLength() == 2 && Num(j[0], "monto") == 165000 && Num(j[1], "monto") == 150000 && Txt(j[1], "fechaHasta") == ayer);
+    j => j.GetArrayLength() == 3 && Num(j[0], "monto") == 165000 && Num(j[1], "monto") == 160000 && Num(j[2], "monto") == 150000
+         && Txt(j[1], "fechaHasta") == Txt(j[0], "fechaDesde") && Txt(j[2], "fechaHasta") == Txt(j[1], "fechaDesde"));
+await p.Put("TAR-21", "RN27", "Poner el mismo precio que ya está: no hay nada que cambiar",
+    $"/api/espacios/{Cantina}/tarifas/Afiliado", new { monto = 165000 }, 422, j => Regla(j, "SIN_CAMBIOS"));
+await p.Get("TAR-22", "RN31", "En la reserva queda el cambio de precio que trajo la tarifa: quién, cuándo, de cuánto a cuánto y por qué",
+    $"/api/reservas/{reservaJuan2}/historial", 200,
+    j => j.EnumerateArray().Any(h => Txt(h, "accion") == "Modificacion" && Txt(h, "usuario") == "admin"
+         && (Txt(h, "motivo") ?? "").Contains("Cambio de tarifa de Quincho 1") && Txt(h, "motivo")!.Contains("Aumento de diciembre")
+         && h.GetProperty("cambios").EnumerateArray().Any(c => Txt(c, "campo") == "monto_total"
+                && c.GetProperty("antes").GetDecimal() == 150000 && c.GetProperty("despues").GetDecimal() == 180000)));
 await p.Put("TAR-12", "RF08", "Tarifa de un espacio que no existe", "/api/espacios/9999/tarifas/Afiliado", new { monto = 1000 }, 404);
 await p.Put("TAR-13", "RF08", "Condición que no existe (Jubilado)", $"/api/espacios/{Quincho1}/tarifas/Jubilado", new { monto = 1000 }, 400);
 await p.Put("TAR-14", "RF08", "Monto en cero", $"/api/espacios/{Quincho1}/tarifas/Afiliado", new { monto = 0 }, 400);
@@ -398,11 +429,11 @@ await p.Post("TAR-16", "RN07", "Sin tarifa para su condición, el espacio no se 
     new { idCliente = Juan, idsEspacios = new[] { Padel }, fechaHoraInicio = F(3, 18), fechaHoraFin = F(3, 19) }, 422,
     j => Regla(j, "RN07"));
 await p.Delete("TAR-17", "RF08", "Quitar una tarifa que no está", $"/api/espacios/{Padel}/tarifas/NoAfiliado", 404);
-await p.Get("TAR-18", "RN27", "La tarifa quitada queda en el historial, valiendo hasta ayer",
+await p.Get("TAR-18", "RN27", "La tarifa quitada no se borra: queda en el historial, valiendo hasta el momento en que se quitó",
     $"/api/espacios/{Padel}/tarifas/historial?condicion=NoAfiliado", 200,
-    j => j.GetArrayLength() == 1 && Num(j[0], "monto") == 25000 && Txt(j[0], "fechaHasta") == ayer);
+    j => j.GetArrayLength() == 1 && Num(j[0], "monto") == 25000 && Txt(j[0], "fechaHasta")!.StartsWith(hoy));
 await p.Put("TAR-19", "RF08", "Volver a definir la tarifa quitada", $"/api/espacios/{Padel}/tarifas/NoAfiliado", new { monto = 25000 }, 200,
-    j => Num(j, "monto") == 25000 && Txt(j, "fechaDesde") == hoy);
+    j => Num(j, "monto") == 25000 && Txt(j, "fechaDesde")!.StartsWith(hoy));
 await p.Get("TAR-20", "RF07", "Tarifas de un espacio que no existe", "/api/espacios/9999/tarifas", 404);
 
 // ================================================================= MEDIOS DE PAGO
@@ -523,7 +554,7 @@ await p.Get("SIM-05", "RNF01", "La reserva quedó pagada una sola vez", $"/api/r
 // pasan juntas la validación del service, a la segunda la frena el UNIQUE de la base.
 var mismoCliente = new
 {
-    dni = "26555444", nombre = "Carla", apellido = "Díaz", telefono = "381-555-0005",
+    dni = "26555444", nombre = "Carla", apellido = "Díaz", telefono = "3815550005",
     domicilio = new { calle = "Lavalle", numero = "88", localidad = "Banda del Río Salí" },
 };
 var respuestasAlta = await Task.WhenAll(Enumerable.Range(0, Pedidos).Select(_ => http.PostAsJsonAsync("/api/clientes", mismoCliente)));
@@ -538,16 +569,17 @@ await p.Get("USU-01", "RN25", "Listar los usuarios: los dos de los datos inicial
 await p.Get("USU-02", "RN19", "Listar los perfiles, con sus permisos y cuántos usuarios los tienen", "/api/perfiles", 200,
     j => j.GetArrayLength() == 2 && Id(j[1], "idPerfil") == PerfilAdministrativo
          && j[1].GetProperty("permisos").GetArrayLength() == 3 && Num(j[1], "usuarios") == 1);
-await p.Get("USU-03", "RN19", "Los permisos que se pueden repartir: siete", "/api/permisos", 200, j => j.GetArrayLength() == 7);
+await p.Get("USU-03", "RN19", "Los permisos que se pueden repartir: nueve", "/api/permisos", 200, j => j.GetArrayLength() == 9);
 var sofia = new
 {
-    dni = "36111222", nombre = "Sofía", apellido = "Herrera", telefono = "381-555-0103", cargo = "Recepcionista",
-    domicilio = new { calle = "Córdoba", numero = "1200", localidad = "San Miguel de Tucumán" },
+    dni = "36111222", nombre = "Sofía", apellido = "Herrera", telefono = "3815550103", email = "sofia.herrera@ejemplo.com",
+    cargo = "Recepcionista", domicilio = new { calle = "Córdoba", numero = "1200", localidad = "San Miguel de Tucumán" },
 };
-var idSofia = Id(await p.Post("USU-04", "RN25", "Registrar una empleada con su domicilio: todavía no tiene usuario", "/api/empleados",
-    sofia, 201,
-    j => j.GetProperty("activo").GetBoolean() && EsNull(j, "nombreUsuario")
-         && Txt(j.GetProperty("domicilio"), "localidad") == "San Miguel de Tucumán"), "idEmpleado");
+var idSofia = Id(await p.Post("USU-04", "RN25", "Registrar una empleada con su domicilio y su email: todavía no tiene usuario",
+    "/api/empleados", sofia, 201,
+    j => j.GetProperty("activo").GetBoolean() && EsNull(j, "nombreUsuario") && Txt(j, "fechaAlta")!.StartsWith(hoy)
+         && Txt(j, "email") == "sofia.herrera@ejemplo.com" && Txt(j.GetProperty("domicilio"), "localidad") == "San Miguel de Tucumán"),
+    "idEmpleado");
 await p.Post("USU-05", "RN25", "DNI de empleado repetido", "/api/empleados", sofia, 409, j => Regla(j, "DUPLICADO"));
 var usuarioSofia = new { idEmpleado = idSofia, idPerfil = PerfilAdministrativo, nombreUsuario = "sherrera", clave = "Recepcion.2026" };
 await p.Post("USU-06", "RN25", "Clave de menos de 8 caracteres", "/api/usuarios", usuarioSofia with { clave = "1234" }, 400);
@@ -556,12 +588,20 @@ await p.Post("USU-07", "RN25", "Nombre de usuario que ya existe, aunque cambien 
 var idUsuarioSofia = Id(await p.Post("USU-08", "RN25", "Darle un usuario con el perfil Administrativo: la respuesta no incluye la clave",
     "/api/usuarios", usuarioSofia, 201,
     j => Txt(j, "perfil") == "Administrativo" && j.GetProperty("permisos").GetArrayLength() == 3
-         && !j.EnumerateObject().Any(campo => campo.Name.Contains("clave", StringComparison.OrdinalIgnoreCase))), "idUsuario");
+         && !j.EnumerateObject().Any(campo => campo.Name.Contains("clave", StringComparison.OrdinalIgnoreCase) && campo.Name != "debeCambiarClave")
+         && j.GetProperty("debeCambiarClave").GetBoolean()), "idUsuario");
 await p.Post("USU-09", "RN25", "Un empleado tiene un solo usuario", "/api/usuarios", usuarioSofia with { nombreUsuario = "sofia.h" }, 409,
     j => Regla(j, "DUPLICADO"));
-var tokenSofia = Token(await p.Post("USU-10", "RN25", "La empleada inicia sesión con su usuario", "/api/auth/login",
-    new { nombreUsuario = "sherrera", clave = "Recepcion.2026" }, 200));
+var tokenSofia = Token(await p.Post("USU-10", "RN29", "La empleada inicia sesión con la clave que le puso el administrador: tiene que cambiarla",
+    "/api/auth/login", new { nombreUsuario = "sherrera", clave = "Recepcion.2026" }, 200,
+    j => j.GetProperty("usuario").GetProperty("debeCambiarClave").GetBoolean()));
 p.Token = tokenSofia;
+await p.Get("USU-29", "RN29", "Hasta que la cambie no puede hacer otra cosa: el administrador la conoce", "/api/reservas", 403,
+    j => Regla(j, "CAMBIAR_CLAVE"));
+await p.Put("USU-30", "RN29", "La cambia por una que sabe solo ella", "/api/auth/clave",
+    new { claveActual = "Recepcion.2026", claveNueva = "Sofia.Propia.2026" }, 204);
+await p.Get("USU-31", "RN29", "Ahora sí puede usar el sistema, con el mismo token", "/api/auth/yo", 200,
+    j => !j.GetProperty("debeCambiarClave").GetBoolean());
 var reservaSofia = Id(await p.Post("USU-11", "RN25", "Registra una reserva: queda anotado que la registró ella", "/api/reservas",
     new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(20, 20), fechaHoraFin = F(20, 23) }, 201,
     j => Txt(j, "registradaPor") == "sherrera"), "idReserva");
@@ -607,7 +647,213 @@ p.Token = tokenAdmin;
 await p.Post("USU-28", "RN25", "Con la clave nueva, el administrativo vuelve a entrar", "/api/auth/login",
     new { nombreUsuario = "administrativo", clave = "Atep.2026.nueva" }, 200, j => Token(j) is { Length: > 0 });
 
+// ================================================================= VALIDACIONES (cátedra, 01/12/2026)
+p.Titulo("Validación de números y caracteres");
+// Un cliente válido, para cambiarle un solo dato en cada caso.
+object ClienteCon(string dni = "27111222", string nombre = "Luis", string apellido = "Sosa", string telefono = "3815550010",
+    string? email = null, string numero = "10", string? codigoPostal = null) => new
+{
+    dni, nombre, apellido, telefono, email,
+    domicilio = new { calle = "Maipú", numero, localidad = "Yerba Buena", codigoPostal },
+};
+await p.Post("VAL-01", "RNF09", "Teléfono con letras: el teléfono lleva solo números", "/api/clientes",
+    ClienteCon(telefono: "381-555-abcd"), 400, j => CampoDice(j, "telefono", "solo números"));
+await p.Post("VAL-02", "RNF09", "Teléfono con guiones o espacios: también se rechaza", "/api/clientes",
+    ClienteCon(telefono: "381 555-0010"), 400, j => Campo(j, "telefono"));
+await p.Post("VAL-03", "RNF09", "DNI con una letra", "/api/clientes", ClienteCon(dni: "2711122A"), 400, j => CampoDice(j, "dni", "solo números"));
+await p.Post("VAL-04", "RNF09", "Nombre con números", "/api/clientes", ClienteCon(nombre: "Luis2"), 400,
+    j => CampoDice(j, "nombre", "solo letras"));
+await p.Post("VAL-05", "RNF09", "Apellido con símbolos", "/api/clientes", ClienteCon(apellido: "Sosa#"), 400, j => Campo(j, "apellido"));
+await p.Post("VAL-06", "RNF09", "Email sin arroba", "/api/clientes", ClienteCon(email: "luis.sosa.ejemplo.com"), 400, j => Campo(j, "email"));
+await p.Post("VAL-07", "RNF09", "Número de puerta con letras (cuatrocientos)", "/api/clientes", ClienteCon(numero: "cuatrocientos"), 400,
+    j => Campo(j, "domicilio.numero"));
+await p.Post("VAL-08", "RNF09", "Código postal con letras de más", "/api/clientes", ClienteCon(codigoPostal: "40AB"), 400,
+    j => Campo(j, "domicilio.codigoPostal"));
+await p.Post("VAL-09", "RNF09", "Con tildes, apóstrofo y espacios de más: se acepta y se guarda prolijo", "/api/clientes",
+    ClienteCon(nombre: "  María   José ", apellido: "D’Angelo", numero: "s/n", codigoPostal: "t4000abc"), 201,
+    j => Txt(j, "nombre") == "María José" && Txt(j, "apellido") == "D'Angelo"
+         && Txt(j.GetProperty("domicilio"), "numero") == "S/N" && Txt(j.GetProperty("domicilio"), "codigoPostal") == "T4000ABC");
+await p.Post("VAL-10", "RNF09", "Cantidad de invitados escrita con letras: tiene que ser un número", "/api/reservas",
+    new { idCliente = Juan, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(9, 20), fechaHoraFin = F(9, 23), cantidadInvitados = "cuarenta" },
+    400, j => CampoDice(j, "cantidadInvitados", "número"));
+await p.Post("VAL-11", "RNF09", "Un monto con letras en un pago", $"/api/reservas/{reservaJuan2}/pagos",
+    new { concepto = "Saldo", detalles = new[] { new { idTipoPago = Efectivo, monto = "mil" } } }, 400,
+    j => CampoDice(j, "detalles[0].monto", "número"));
+await p.Post("VAL-12", "RNF09", "Un monto con tres decimales", $"/api/reservas/{reservaJuan2}/pagos",
+    new { concepto = "Saldo", detalles = new[] { new { idTipoPago = Efectivo, monto = 1000.555m } } }, 400,
+    j => Campo(j, "detalles[0].monto"));
+await p.Post("VAL-13", "RNF09", "Número de ticket con letras", $"/api/reservas/{reservaJuan2}/pagos",
+    new { concepto = "Saldo", nroTicket = "A-12", detalles = new[] { new { idTipoPago = Efectivo, monto = 1000 } } }, 400,
+    j => Campo(j, "nroTicket"));
+await p.Post("VAL-14", "RNF09", "Capacidad de un espacio escrita con letras", "/api/espacios",
+    new { nombre = "Quincho 5", tipo = "Quincho", capacidad = "veinte", seniaMinima = 15000 }, 400, j => CampoDice(j, "capacidad", "número"));
+await p.Post("VAL-15", "RNF09", "Teléfono de un empleado con letras", "/api/empleados",
+    new { dni = "37111222", nombre = "Tomás", apellido = "Torres", telefono = "tres ocho uno", cargo = "Mantenimiento",
+          domicilio = new { calle = "Jujuy", numero = "50", localidad = "Tafí Viejo" } }, 400, j => Campo(j, "telefono"));
+
+// ================================================================= ARMADO Y DECORACIÓN (cátedra, 01/12/2026)
+p.Titulo("Armado del salón y decoración");
+var reservaArmado = Id(await p.Post("ARM-01", "RN28", "Reserva con el armado elegido de las listas (12 mesas de 10 sillas) y decoración desde la mañana",
+    "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Salon }, fechaHoraInicio = F(10, 21), fechaHoraFin = F(10, 28),
+          tipoEvento = "Cumpleaños", cantidadInvitados = 120, cantidadMesas = 12, sillasPorMesa = 10,
+          detalleArmado = "Tablón para el pernil", llevaDecoracion = true, ingresoDecoracion = F(10, 11) }, 201,
+    j => Num(j, "cantidadMesas") == 12 && Num(j, "sillasPorMesa") == 10 && j.GetProperty("llevaDecoracion").GetBoolean()
+         && Txt(j, "ingresoDecoracion") == F(10, 11) && Txt(j, "detalleArmado") == "Tablón para el pernil"), "idReserva");
+await p.Post("ARM-02", "RN28", "Trece sillas por mesa: cada mesa lleva como mucho 12", "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(10, 20), fechaHoraFin = F(10, 23),
+          cantidadMesas = 4, sillasPorMesa = 13 }, 400, j => CampoDice(j, "sillasPorMesa", "12"));
+await p.Post("ARM-03", "RN28", "Las mesas sin decir cuántas sillas llevan", "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(10, 20), fechaHoraFin = F(10, 23), cantidadMesas = 4 }, 400,
+    j => Regla(j, "RN28"));
+await p.Post("ARM-04", "C20", "Más de 50 mesas", "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Salon }, fechaHoraInicio = F(11, 21), fechaHoraFin = F(11, 27),
+          cantidadMesas = 51, sillasPorMesa = 4 }, 400, j => Campo(j, "cantidadMesas"));
+await p.Post("ARM-05", "RN17", "Dice que ingresan a decorar, pero sin decir cuándo", "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(10, 20), fechaHoraFin = F(10, 23), llevaDecoracion = true }, 400,
+    j => Regla(j, "RN17"));
+await p.Post("ARM-06", "RN17", "Una hora para decorar, pero dice que no decoran", "/api/reservas",
+    new { idCliente = Maria, idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(10, 20), fechaHoraFin = F(10, 23),
+          llevaDecoracion = false, ingresoDecoracion = F(10, 15) }, 400, j => Regla(j, "RN17"));
+await p.Put("ARM-07", "RN17", "Modificar: ya no decoran y cambian el armado a 15 mesas de 8", $"/api/reservas/{reservaArmado}",
+    new { fechaHoraInicio = F(10, 21), fechaHoraFin = F(10, 28), tipoEvento = "Cumpleaños", cantidadInvitados = 120,
+          cantidadMesas = 15, sillasPorMesa = 8, llevaDecoracion = false }, 200,
+    j => !j.GetProperty("llevaDecoracion").GetBoolean() && EsNull(j, "ingresoDecoracion") && Num(j, "cantidadMesas") == 15);
+
+// ================================================================= HISTORIAL DE CAMBIOS (cátedra, 01/12/2026)
+p.Titulo("Historial de cambios");
+await p.Get("HIS-01", "RN31", "La reserva de los datos iniciales: su alta, su espacio, el pago con sus dos medios y la confirmación",
+    "/api/reservas/1/historial", 200,
+    j => j.GetArrayLength() == 6 && Txt(j[0], "accion") == "Alta" && Txt(j[0], "tabla") == "reserva" && Txt(j[0], "usuario") == "administrativo"
+         && Txt(j[5], "motivo") == "Pago registrado: Seña");
+await p.Get("HIS-02", "RN31", "Una reserva nueva: el alta, cada modificación y cada pago, con quién los hizo",
+    $"/api/reservas/{reservaJuan}/historial", 200,
+    j => Txt(j[0], "accion") == "Alta" && Txt(j[0], "usuario") == "admin"
+         && j.EnumerateArray().Count(h => Txt(h, "tabla") == "pago") == 3
+         && j.EnumerateArray().Any(h => Txt(h, "accion") == "Modificacion"
+                && h.GetProperty("cambios").EnumerateArray().Any(c => Txt(c, "campo") == "cantidad_invitados")));
+await p.Get("HIS-03", "RN31", "El armado que cambió queda con el valor de antes y el de después",
+    $"/api/reservas/{reservaArmado}/historial", 200,
+    j => j.EnumerateArray().Any(h => Txt(h, "accion") == "Modificacion" && h.GetProperty("cambios").EnumerateArray()
+         .Any(c => Txt(c, "campo") == "cantidad_mesas" && c.GetProperty("antes").GetInt32() == 12 && c.GetProperty("despues").GetInt32() == 15)));
+await p.Delete("HIS-04", "RN31", "Cancelar con un motivo: queda en el historial quién la canceló y por qué",
+    $"/api/reservas/{reservaArmado}?motivo=Se%20mudaron%20a%20otra%20provincia", 200, j => Txt(j, "estado") == "Cancelada");
+await p.Get("HIS-05", "RN31", "La cancelación figura con el usuario, el estado de antes y el motivo", $"/api/reservas/{reservaArmado}/historial", 200,
+    j => j.EnumerateArray().Last() is var h && Txt(h, "usuario") == "admin" && Txt(h, "motivo") == "Se mudaron a otra provincia"
+         && h.GetProperty("cambios").EnumerateArray().Any(c => Txt(c, "campo") == "estado" && Txt(c, "despues") == "Cancelada"));
+await p.Get("HIS-06", "RN31", "El historial de un cliente: el alta y los cambios de sus datos y de su domicilio", $"/api/clientes/{idAna}/historial", 200,
+    j => Txt(j[0], "accion") == "Alta" && j.EnumerateArray().Any(h => h.GetProperty("cambios").EnumerateArray()
+         .Any(c => Txt(c, "campo") == "telefono" && Txt(c, "antes") == "3815550003" && Txt(c, "despues") == "3815559999")));
+await p.Get("HIS-07", "RN31", "La búsqueda en todo el sistema: los cambios de precio, con quién los hizo", "/api/historial?tabla=tarifa", 200,
+    j => j.GetArrayLength() >= 8 && j.EnumerateArray().All(h => Txt(h, "tabla") == "tarifa")
+         && j.EnumerateArray().Any(h => Txt(h, "usuario") == "sherrera"));
+p.Token = tokenAdministrativo;
+await p.Get("HIS-08", "RN31", "La búsqueda en todo el sistema pide el permiso HISTORIAL_CONSULTAR", "/api/historial", 403, j => Regla(j, "PERMISO"));
+await p.Get("HIS-09", "RN31", "El historial de una reserva lo ve cualquiera que haya iniciado sesión", "/api/reservas/1/historial", 200,
+    j => j.GetArrayLength() == 6);
+p.Token = tokenAdmin;
+await p.Delete("HIS-10", "RN31", "No hay forma de borrar el historial desde la API (y la base tampoco lo deja)", "/api/historial", 405);
+
+// ================================================================= QUE NO LE ENCUENTREN LA VUELTA (cátedra, 01/12/2026)
+p.Titulo("Controles contra el uso indebido");
+p.Token = tokenAdministrativo;
+await p.Post("FRA-01", "RN33", "El administrativo no puede anotar un evento oficial, que no se cobra", "/api/reservas",
+    new { idsEspacios = new[] { Quincho2 }, fechaHoraInicio = F(16, 18), fechaHoraFin = F(16, 22), tipoEvento = "Fiesta", eventoOficial = true },
+    403, j => Regla(j, "PERMISO") && Txt(j, "detail")!.Contains("EVENTOS_OFICIALES"));
+p.Token = tokenAdmin;
+await p.Post("FRA-02", "RN32", "Un ticket ya usado no se puede usar en otro pago", $"/api/reservas/{reservaFutbol2}/pagos",
+    new { concepto = "Pago de la cancha", nroTicket = "0001-00000001", detalles = new[] { new { idTipoPago = Efectivo, monto = 1000 } } }, 409,
+    j => Regla(j, "RN32"));
+await p.Delete("FRA-03", "RN32", "No hay forma de borrar un pago desde la API (y la base tampoco lo deja)", $"/api/reservas/{reservaJuan}/pagos", 405);
+// RN34: una hora de cancha pagada que después se estira a tres. Sin el control, se jugarían tres horas pagando una.
+var reservaUnaHora = Id(await p.Post("FRA-04", "RN34", "Una hora de cancha de básquet para Juan ($40.000)", "/api/reservas",
+    new { idCliente = Juan, idsEspacios = new[] { Basquet }, fechaHoraInicio = F(15, 10), fechaHoraFin = F(15, 11) }, 201,
+    j => Num(j, "montoTotal") == 40000), "idReserva");
+await p.Post("FRA-05", "RN34", "La paga entera", $"/api/reservas/{reservaUnaHora}/pagos",
+    new { concepto = "Pago total", detalles = new[] { new { idTipoPago = Efectivo, monto = 40000 } } }, 201, j => Num(j, "saldo") == 0);
+await p.Put("FRA-06", "RN34", "Pagada del todo, la pasan a tres horas: las dos de más se cobran y aparece el saldo",
+    $"/api/reservas/{reservaUnaHora}", new { fechaHoraInicio = F(15, 10), fechaHoraFin = F(15, 13) }, 200,
+    j => Num(j, "montoTotal") == 120000 && Num(j, "saldo") == 80000);
+await p.Put("FRA-07", "RN21", "Si la vuelven a una hora, el precio no baja de lo pagado (no se devuelve: C10)",
+    $"/api/reservas/{reservaUnaHora}", new { fechaHoraInicio = F(15, 10), fechaHoraFin = F(15, 11) }, 200,
+    j => Num(j, "montoTotal") == 40000 && Num(j, "saldo") == 0);
+// RN35: una reserva que ya empezó no se pasa a otra fecha. Se reserva una cancha que empieza en unos segundos.
+var enUnRato = DateTime.Now.AddSeconds(4);
+var yaEmpezo = Id(await p.Post("FRA-08", "RN35", "Una cancha que empieza en unos segundos", "/api/reservas",
+    new { idCliente = Juan, idsEspacios = new[] { Basquet }, fechaHoraInicio = enUnRato.ToString("yyyy-MM-ddTHH:mm:ss"),
+          fechaHoraFin = enUnRato.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ss") }, 201), "idReserva");
+await Task.Delay(TimeSpan.FromSeconds(5));
+await p.Put("FRA-09", "RN35", "Ya empezó: no se puede pasar a otra fecha (si no, se usaría dos veces lo que se pagó una)",
+    $"/api/reservas/{yaEmpezo}", new { fechaHoraInicio = F(17, 10), fechaHoraFin = F(17, 11) }, 409, j => Regla(j, "RN35"));
+
+// ================================================================= RECUPERAR LA CLAVE Y BLOQUEO (cátedra, 01/12/2026)
+p.Titulo("Recuperación de la clave y bloqueo");
+var idTomas = Id(await p.Post("REC-01", "RN29", "Un empleado nuevo, con email", "/api/empleados",
+    new { dni = "37111222", nombre = "Tomás", apellido = "Torres", telefono = "3815550104", email = "tomas.torres@ejemplo.com",
+          cargo = "Mantenimiento", domicilio = new { calle = "Jujuy", numero = "50", localidad = "Tafí Viejo" } }, 201), "idEmpleado");
+await p.Post("REC-02", "RN29", "Con un usuario y una clave inicial", "/api/usuarios",
+    new { idEmpleado = idTomas, idPerfil = PerfilAdministrativo, nombreUsuario = "ttorres", clave = "Inicial.2026" }, 201);
+p.Token = null;
+var sinUsuario = await p.Post("REC-03", "RN29", "Pedir un código para un usuario que no existe: la misma respuesta que si existiera",
+    "/api/auth/recuperar", new { nombreUsuario = "nadie" }, 202);
+var correosAntes = Correos(carpetaDeCorreos).Count;
+await p.Post("REC-04", "RN29", "Pedir un código para ttorres: la misma respuesta, y el código le llega por email",
+    "/api/auth/recuperar", new { nombreUsuario = "ttorres" }, 202, j => Txt(j, "mensaje") == Txt(sinUsuario, "mensaje"));
+var correo = Correos(carpetaDeCorreos).Skip(correosAntes).LastOrDefault();
+var codigo = correo is null ? null : System.Text.RegularExpressions.Regex.Match(File.ReadAllText(correo), @"código es: (\d{6})").Groups[1].Value;
+p.Anotar("REC-05", "RN29", "El correo es para el email del empleado y trae un código de 6 números",
+    correo is not null && File.ReadAllText(correo).Contains("tomas.torres@ejemplo.com") && codigo is { Length: 6 },
+    correo is null ? $"No apareció un correo nuevo en {Path.GetFullPath(carpetaDeCorreos)}. ¿La API tiene un servidor de correo configurado?"
+                   : File.ReadAllText(correo));
+var otroCodigo = codigo == "000000" ? "111111" : "000000";
+await p.Post("REC-06", "RN29", "Con un código equivocado no se cambia la clave", "/api/auth/recuperar/confirmar",
+    new { nombreUsuario = "ttorres", codigo = otroCodigo, claveNueva = "Recuperada.2026" }, 422, j => Regla(j, "CODIGO"));
+await p.Post("REC-07", "RN29", "Con el código bien, pone una clave nueva", "/api/auth/recuperar/confirmar",
+    new { nombreUsuario = "ttorres", codigo = codigo ?? "", claveNueva = "Recuperada.2026" }, 204);
+await p.Post("REC-08", "RN29", "El mismo código no sirve dos veces", "/api/auth/recuperar/confirmar",
+    new { nombreUsuario = "ttorres", codigo = codigo ?? "", claveNueva = "Otra.Clave.2026" }, 422, j => Regla(j, "CODIGO"));
+await p.Post("REC-09", "RN29", "Entra con la clave nueva, que sabe solo él: no le pide cambiarla", "/api/auth/login",
+    new { nombreUsuario = "ttorres", clave = "Recuperada.2026" }, 200, j => !j.GetProperty("usuario").GetProperty("debeCambiarClave").GetBoolean());
+// Dos pedidos seguidos, en el mismo segundo (un doble clic): los dos responden lo mismo, y solo vale el último
+// código. Antes, el segundo chocaba con ck_recuperacion_vence y respondía otra cosa, lo que además dejaba
+// saber que el usuario existe.
+var correosAntesDelDoble = Correos(carpetaDeCorreos).Count;
+await p.Post("REC-10", "RN29", "Pedir un código para admin", "/api/auth/recuperar", new { nombreUsuario = "admin" }, 202);
+await p.Post("REC-11", "RN29", "Pedir otro enseguida: la misma respuesta, no un error", "/api/auth/recuperar",
+    new { nombreUsuario = "admin" }, 202, j => Txt(j, "mensaje") == Txt(sinUsuario, "mensaje"));
+var codigosAdmin = Correos(carpetaDeCorreos).Skip(correosAntesDelDoble)
+    .Select(c => System.Text.RegularExpressions.Regex.Match(File.ReadAllText(c), @"código es: (\d{6})").Groups[1].Value).ToList();
+var primerCodigo = codigosAdmin.FirstOrDefault() ?? "";
+if (codigosAdmin.Count == 2 && codigosAdmin[0] == codigosAdmin[1]) primerCodigo = primerCodigo == "000000" ? "111111" : "000000";
+await p.Post("REC-12", "RN29", "El primer código quedó anulado por el segundo", "/api/auth/recuperar/confirmar",
+    new { nombreUsuario = "admin", codigo = primerCodigo, claveNueva = "Otra.Clave.2026" }, 422, j => Regla(j, "CODIGO"));
+for (var intento = 1; intento <= 4; intento++)
+    await p.Post($"BLO-0{intento}", "RN30", $"Clave incorrecta, intento {intento} de 5", "/api/auth/login",
+        new { nombreUsuario = "ttorres", clave = $"mal-{intento}" }, 401, j => Regla(j, "CREDENCIALES"));
+await p.Post("BLO-05", "RN30", "Quinta clave incorrecta seguida: el usuario queda bloqueado", "/api/auth/login",
+    new { nombreUsuario = "ttorres", clave = "mal-5" }, 401, j => Regla(j, "CREDENCIALES") && Txt(j, "detail")!.Contains("bloqueado"));
+await p.Post("BLO-06", "RN30", "Bloqueado, ni siquiera entra con la clave correcta", "/api/auth/login",
+    new { nombreUsuario = "ttorres", clave = "Recuperada.2026" }, 401, j => Regla(j, "BLOQUEADO"));
+p.Token = tokenAdmin;
+await p.Get("BLO-07", "RN31", "El bloqueo queda en el historial, como algo que hizo el sistema", "/api/historial?tabla=usuario&soloSistema=true", 200,
+    j => j.EnumerateArray().Any(h => Txt(h, "usuario") == "Sistema" && Txt(h, "motivo")!.Contains("ttorres")
+         && Txt(h, "motivo")!.Contains("bloqueado")));
+var idUsuarioTomas = (await http.GetFromJsonAsync<JsonElement>("/api/usuarios")).EnumerateArray()
+    .Where(u => Txt(u, "nombreUsuario") == "ttorres").Select(u => Id(u, "idUsuario")).FirstOrDefault();
+await p.Put("BLO-08", "RN29", "El administrador le pone una clave temporal: se levanta el bloqueo", $"/api/usuarios/{idUsuarioTomas}/clave",
+    new { claveNueva = "Temporal.2026" }, 204);
+p.Token = null;
+await p.Post("BLO-09", "RN29", "Entra con la clave temporal, pero el sistema le pide cambiarla", "/api/auth/login",
+    new { nombreUsuario = "ttorres", clave = "Temporal.2026" }, 200, j => j.GetProperty("usuario").GetProperty("debeCambiarClave").GetBoolean());
+p.Token = tokenAdmin;
+await p.Put("BLO-10", "RN29", "Nadie se blanquea la clave a sí mismo: la propia se cambia sabiendo la actual", "/api/usuarios/1/clave",
+    new { claveNueva = "Otra.Clave.2026" }, 422, j => Regla(j, "PROPIO_USUARIO"));
+
 return p.Resumen();
+
+// Los correos de prueba que dejó la API, del más viejo al más nuevo.
+static List<string> Correos(string carpeta) =>
+    Directory.Exists(carpeta) ? Directory.GetFiles(carpeta, "*.txt").OrderBy(f => f, StringComparer.Ordinal).ToList() : new List<string>();
 
 // ---------------------------------------------------------------- ayudas para leer el JSON
 static bool Regla(JsonElement j, string codigo) =>
@@ -619,6 +865,11 @@ static int IdDe(JsonElement lista, int posicion, string campo) =>
 static decimal Num(JsonElement j, string campo) => j.GetProperty(campo).GetDecimal();
 static string? Txt(JsonElement j, string campo) => j.GetProperty(campo).GetString();
 static bool EsNull(JsonElement j, string campo) => j.GetProperty(campo).ValueKind == JsonValueKind.Null;
+// Un error de datos (400) que marca ese campo, con su mensaje.
+static bool Campo(JsonElement j, string campo) =>
+    Regla(j, "DATOS") && j.GetProperty("errors").TryGetProperty(campo, out var mensajes) && mensajes.GetArrayLength() > 0;
+static bool CampoDice(JsonElement j, string campo, string texto) =>
+    Campo(j, campo) && j.GetProperty("errors").GetProperty(campo).EnumerateArray().Any(m => m.GetString()!.Contains(texto));
 static string? Token(JsonElement j) =>
     j.ValueKind == JsonValueKind.Object && j.TryGetProperty("token", out var token) ? token.GetString() : null;
 

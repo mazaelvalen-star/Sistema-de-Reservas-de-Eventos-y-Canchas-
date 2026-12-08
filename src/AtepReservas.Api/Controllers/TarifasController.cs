@@ -47,16 +47,17 @@ public class TarifasController : ControllerBase
     }
 
     /// <summary>
-    /// PUT /api/espacios/2/tarifas/NoAfiliado con { "monto": 180000 } → ese precio vale desde hoy; el
-    /// anterior pasa al historial (RN27). La condición de la URL es Afiliado o NoAfiliado; con otro
-    /// valor responde 400. Pide el permiso TARIFAS_GESTIONAR (RN12).
+    /// PUT /api/espacios/2/tarifas/NoAfiliado con { "monto": 180000, "motivo": "..." } → ese precio vale
+    /// desde ahora; el anterior pasa al historial (RN27). El motivo es opcional y queda en el historial
+    /// de cambios (RN31). La condición de la URL es Afiliado o NoAfiliado; con otro valor responde 400.
+    /// Pide el permiso TARIFAS_GESTIONAR (RN12).
     /// </summary>
     [Authorize(Policy = Permisos.TarifasGestionar)]
     [HttpPut("espacios/{idEspacio:int}/tarifas/{condicion}")]
     public async Task<ActionResult<TarifaDto>> Guardar(int idEspacio, CondicionTarifaria condicion,
         TarifaGuardarDto dto)
     {
-        return await _servicio.GuardarAsync(idEspacio, condicion, dto.Monto);
+        return await _servicio.GuardarAsync(idEspacio, condicion, dto.Monto, dto.Motivo);
     }
 
     /// <summary>

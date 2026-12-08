@@ -3,7 +3,7 @@
 
 import { get } from './api.js';
 import { aApi, isoDia, nombreTipo, sumarDias } from './formato.js';
-import { html } from './html.js';
+import { crudo, html } from './html.js';
 
 // ---------------------------------------------------------------- espacios
 
@@ -57,17 +57,93 @@ export function leerHorario(form, prefijo = '') {
   return { inicio: aApi(fecha, desde), fin: aApi(diaFin, hasta) };
 }
 
+// ---------------------------------------------------------------- armado y decoración (cátedra, 01/12/2026)
+
+// RN16 y RN28: el armado se elige de dos listas. SUPUESTO C20: hasta 50 mesas; RN28: hasta 12 sillas.
+const numeros = (hasta) => Array.from({ length: hasta }, (_, i) => i + 1);
+export const camposArmado = (r = {}) => html`<div class="filas">
+    <label class="campo"><span>Mesas</span>
+      <select name="cantidadMesas"><option value="">Sin indicar</option>${numeros(50).map(
+        (n) => html`<option value="${n}" ${r.cantidadMesas === n ? crudo('selected') : ''}>${n}</option>`,
+      )}</select></label>
+    <label class="campo"><span>Sillas por mesa</span>
+      <select name="sillasPorMesa"><option value="">Sin indicar</option>${numeros(12).map(
+        (n) => html`<option value="${n}" ${r.sillasPorMesa === n ? crudo('selected') : ''}>${n}</option>`,
+      )}</select>
+      <small>Como mucho 12 por mesa (RN28).</small></label>
+  </div>
+  <p class="nota" data-lugares hidden></p>
+  <label class="campo"><span>Otros pedidos del armado</span>
+    <textarea name="detalleArmado" maxlength="500" data-validar="libre" placeholder="Mesa dulce, tablón para el pernil, escenario…">${r.detalleArmado ?? ''}</textarea></label>`;
+
+/** Los campos de la decoración: un sí/no y, si es sí, desde cuándo (RN17). */
+export const camposDecoracion = ({ lleva = false, fecha = '', hora = '' } = {}) => html`
+  <label class="tilde"><input type="checkbox" name="llevaDecoracion" ${lleva ? crudo('checked') : ''} /> Ingresan antes a decorar</label>
+  <div class="filas" data-decoracion ${lleva ? '' : crudo('hidden')}>
+    <label class="campo"><span>Día de ingreso</span><input name="decoracionFecha" type="date" value="${fecha}" required
+      data-requerido="Indicá el día en que ingresan a decorar." /></label>
+    <label class="campo"><span>Hora de ingreso</span><input name="decoracionHora" type="time" step="1800" value="${hora}" required
+      data-requerido="Indicá la hora en que ingresan a decorar." />
+      <small>Antes del inicio del evento. Desde esa hora el espacio queda ocupado (RN17).</small></label>
+  </div>`;
+
+/**
+ * Engancha la decoración (mostrar u ocultar la fecha y la hora) y el resumen del armado: cuántos
+ * lugares sentados da y si alcanza para los invitados o supera la capacidad.
+ */
+export function engancharArmadoYDecoracion(form, capacidad = () => null) {
+  const decoracion = form.querySelector('[data-decoracion]');
+  form.elements.llevaDecoracion.addEventListener('change', () => {
+    decoracion.hidden = !form.elements.llevaDecoracion.checked;
+  });
+  const resumen = form.querySelector('[data-lugares]');
+  const actualizar = () => {
+    const mesas = Number(form.elements.cantidadMesas.value || 0);
+    const sillas = Number(form.elements.sillasPorMesa.value || 0);
+    const invitados = Number(form.elements.cantidadInvitados?.value || 0);
+    if (!mesas && !sillas) {
+      resumen.hidden = true;
+      return;
+    }
+    if (!mesas || !sillas) {
+      resumen.textContent = 'Elegí las dos cosas: cuántas mesas y cuántas sillas lleva cada una.';
+      resumen.hidden = false;
+      return;
+    }
+    const lugares = mesas * sillas;
+    const tope = capacidad();
+    let texto = `${mesas} ${mesas === 1 ? 'mesa' : 'mesas'} de ${sillas} ${sillas === 1 ? 'silla' : 'sillas'}: ${lugares} lugares sentados.`;
+    if (invitados && lugares < invitados) texto += ` Son menos que los ${invitados} invitados.`;
+    if (tope && lugares > tope) texto += ` Ojo: los espacios elegidos tienen lugar para ${tope} personas.`;
+    resumen.textContent = texto;
+    resumen.hidden = false;
+  };
+  form.addEventListener('change', actualizar);
+  form.addEventListener('input', actualizar);
+  actualizar();
+}
+
+/** Los datos del armado y la decoración, como los espera la API. */
+export const leerArmadoYDecoracion = (v) => ({
+  cantidadMesas: v.cantidadMesas ? Number(v.cantidadMesas) : null,
+  sillasPorMesa: v.sillasPorMesa ? Number(v.sillasPorMesa) : null,
+  detalleArmado: v.detalleArmado || null,
+  llevaDecoracion: Boolean(v.llevaDecoracion),
+  ingresoDecoracion: v.llevaDecoracion && v.decoracionFecha && v.decoracionHora ? aApi(v.decoracionFecha, v.decoracionHora) : null,
+});
+
 // ---------------------------------------------------------------- domicilio
 
+// Cada campo dice qué acepta (data-validar): ver validacion.js.
 export const camposDomicilio = (d = {}) => html`<fieldset>
   <legend>Domicilio</legend>
   <div class="filas">
-    <label class="campo"><span>Calle</span><input name="calle" value="${d.calle ?? ''}" required maxlength="80" /></label>
-    <label class="campo"><span>Número</span><input name="numero" value="${d.numero ?? ''}" required maxlength="10" placeholder="S/N si no tiene" /></label>
-    <label class="campo"><span>Piso y depto.</span><input name="pisoDepto" value="${d.pisoDepto ?? ''}" maxlength="20" /></label>
-    <label class="campo"><span>Barrio</span><input name="barrio" value="${d.barrio ?? ''}" maxlength="60" /></label>
-    <label class="campo"><span>Localidad</span><input name="localidad" value="${d.localidad ?? 'San Miguel de Tucumán'}" required maxlength="60" /></label>
-    <label class="campo"><span>Código postal</span><input name="codigoPostal" value="${d.codigoPostal ?? ''}" maxlength="10" /></label>
+    <label class="campo"><span>Calle</span><input name="calle" value="${d.calle ?? ''}" required maxlength="80" data-validar="texto" /></label>
+    <label class="campo"><span>Número</span><input name="numero" value="${d.numero ?? ''}" required data-validar="numeroPuerta" placeholder="S/N si no tiene" /></label>
+    <label class="campo"><span>Piso y depto.</span><input name="pisoDepto" value="${d.pisoDepto ?? ''}" maxlength="20" data-validar="pisoDepto" /></label>
+    <label class="campo"><span>Barrio</span><input name="barrio" value="${d.barrio ?? ''}" maxlength="60" data-validar="texto" /></label>
+    <label class="campo"><span>Localidad</span><input name="localidad" value="${d.localidad ?? 'San Miguel de Tucumán'}" required maxlength="60" data-validar="texto" /></label>
+    <label class="campo"><span>Código postal</span><input name="codigoPostal" value="${d.codigoPostal ?? ''}" data-validar="codigoPostal" placeholder="4000" /></label>
   </div>
 </fieldset>`;
 
@@ -89,6 +165,7 @@ export const condicionDe = (c) => (c.esAfiliado ? 'Afiliado' : 'NoAfiliado');
 /**
  * Buscador de clientes por nombre, apellido o DNI. Llama a alElegir(cliente) cuando se elige uno.
  * `alCrear` abre el formulario de cliente nuevo y devuelve el cliente creado.
+ * Solo ofrece los clientes activos: a uno dado de baja no se le registran reservas (RN11).
  */
 export function buscadorDeClientes(lugar, { alElegir, alCrear, inicial = null }) {
   let elegido = inicial;
@@ -128,7 +205,7 @@ export function buscadorDeClientes(lugar, { alElegir, alCrear, inicial = null })
         return;
       }
       espera = setTimeout(async () => {
-        const encontrados = await get(`/clientes?buscar=${encodeURIComponent(texto)}`);
+        const encontrados = await get(`/clientes?activos=true&buscar=${encodeURIComponent(texto)}`);
         lista.innerHTML = String(
           encontrados.length
             ? html`${encontrados.slice(0, 8).map(

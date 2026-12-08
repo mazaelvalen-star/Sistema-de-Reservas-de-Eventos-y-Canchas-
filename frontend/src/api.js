@@ -28,6 +28,12 @@ export const cuandoSePierdaLaSesion = (funcion) => {
   alPerderSesion = funcion;
 };
 
+let alTenerQueCambiarLaClave = () => {};
+/** main.js avisa qué hacer cuando la API pide cambiar la clave temporal (RN29): ir a «Mi cuenta». */
+export const cuandoHayaQueCambiarLaClave = (funcion) => {
+  alTenerQueCambiarLaClave = funcion;
+};
+
 export async function api(metodo, ruta, cuerpo) {
   const encabezados = { Accept: 'application/json' };
   if (cuerpo !== undefined) encabezados['Content-Type'] = 'application/json';
@@ -62,6 +68,8 @@ export async function api(metodo, ruta, cuerpo) {
     cerrarSesion();
     alPerderSesion(datos?.detail ?? 'La sesión venció. Volvé a iniciar sesión.');
   }
+  // RN29: con una clave temporal, la API no deja hacer nada más que cambiarla.
+  if (respuesta.status === 403 && datos?.regla === 'CAMBIAR_CLAVE') alTenerQueCambiarLaClave();
   throw new ErrorApi(respuesta.status, datos);
 }
 

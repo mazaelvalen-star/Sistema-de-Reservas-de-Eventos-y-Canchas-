@@ -1,3 +1,4 @@
+using AtepReservas.Api.Auditoria;
 using AtepReservas.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,11 +6,19 @@ namespace AtepReservas.Api.Data;
 
 /// <summary>
 /// Puente entre las clases de C# y las tablas de MySQL. Las tablas las crea
-/// database/01_esquema.sql (DER v7): acá solo se le explica a EF Core cómo se corresponden.
+/// database/01_esquema.sql (DER v9): acá solo se le explica a EF Core cómo se corresponden.
+/// Además, cada vez que se guarda algo, anota el cambio en el historial (RN31): ver SaveChangesAsync.
 /// </summary>
 public class AtepDbContext : DbContext
 {
-    public AtepDbContext(DbContextOptions<AtepDbContext> options) : base(options) { }
+    private readonly RegistroDeCambios? _registro;
+
+    // El registro de cambios lo pasa ASP.NET (es Scoped, como el DbContext). Sin él, por ejemplo
+    // en una herramienta de consola, se guarda igual pero sin historial.
+    public AtepDbContext(DbContextOptions<AtepDbContext> options, RegistroDeCambios? registro = null) : base(options)
+    {
+        _registro = registro;
+    }
 
     // Un DbSet por tabla: es lo que se consulta con LINQ (_db.Espacios.Where(...)).
     public DbSet<Domicilio> Domicilios => Set<Domicilio>();
@@ -27,6 +36,49 @@ public class AtepDbContext : DbContext
     public DbSet<ReservaEspacio> ReservasEspacios => Set<ReservaEspacio>();
     public DbSet<Pago> Pagos => Set<Pago>();
     public DbSet<DetallePago> DetallesPago => Set<DetallePago>();
+    public DbSet<HistorialCambio> HistorialCambios => Set<HistorialCambio>();
+    public DbSet<RecuperacionClave> RecuperacionesClave => Set<RecuperacionClave>();
+
+    // ================================================================== historial de cambios (RN31)
+
+    // SaveChangesAsync() y SaveChanges() terminan siempre en estos dos métodos.
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default) =>
+        GuardarConHistorialAsync(acceptAllChangesOnSuccess, cancellationToken);
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess) =>
+        GuardarConHistorialAsync(acceptAllChangesOnSuccess, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Guarda los cambios y, en la misma transacción, una fila de historial_cambio por cada alta,
+    /// modificación o baja: o se guardan los dos, o ninguno. Si el service ya abrió una
+    /// transacción, se usa esa; si no, se abre una solo para esto.
+    /// </summary>
+    private async Task<int> GuardarConHistorialAsync(bool aceptar, CancellationToken cancelacion)
+    {
+        if (_registro is null)
+            return await base.SaveChangesAsync(aceptar, cancelacion);
+
+        ChangeTracker.DetectChanges();
+        var pendientes = _registro.Capturar(ChangeTracker);   // antes de guardar: los valores de antes
+        if (pendientes.Count == 0)
+            return await base.SaveChangesAsync(aceptar, cancelacion);
+
+        var propia = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancelacion) : null;
+        try
+        {
+            var filas = await base.SaveChangesAsync(aceptar, cancelacion);
+            HistorialCambios.AddRange(_registro.Armar(pendientes, ChangeTracker));   // ya con los id nuevos
+            await base.SaveChangesAsync(aceptar, cancelacion);
+            if (propia is not null)
+                await propia.CommitAsync(cancelacion);
+            return filas;
+        }
+        finally
+        {
+            if (propia is not null)
+                await propia.DisposeAsync();   // si algo falló antes del Commit, deshace todo
+        }
+    }
 
     // Reglas que valen para todas las propiedades de un mismo tipo.
     protected override void ConfigureConventions(ModelConfigurationBuilder configuracion)
@@ -35,6 +87,8 @@ public class AtepDbContext : DbContext
         configuracion.Properties<TipoEspacio>().HaveConversion<string>();       // enum <-> texto
         configuracion.Properties<CondicionTarifaria>().HaveConversion<string>();
         configuracion.Properties<EstadoReserva>().HaveConversion<string>();
+        configuracion.Properties<TipoTitular>().HaveConversion<string>();       // ENUM('Cliente', 'Empleado')
+        configuracion.Properties<AccionHistorial>().HaveConversion<string>();   // ENUM('Alta', 'Modificacion', 'Baja')
     }
 
     protected override void OnModelCreating(ModelBuilder modelo)
@@ -46,16 +100,19 @@ public class AtepDbContext : DbContext
         modelo.Entity<Cliente>(e =>
         {
             e.HasKey(c => c.IdCliente);
-            // Uno a uno: cada cliente tiene su domicilio (S6).
-            e.HasOne(c => c.Domicilio).WithOne().HasForeignKey<Cliente>(c => c.IdDomicilio);
+            // Uno a uno: cada cliente tiene su domicilio (S6). Desde el DER v9 la clave foránea
+            // está en DOMICILIO (id_cliente), junto con el tipo de titular.
+            e.HasOne(c => c.Domicilio).WithOne().HasForeignKey<Domicilio>(d => d.IdCliente);
+            // El usuario responsable del alta (RN25).
+            e.HasOne(c => c.UsuarioAlta).WithMany().HasForeignKey(c => c.IdUsuarioAlta);
         });
 
         // Acceso al sistema (RN25 y RN19).
         modelo.Entity<Empleado>(e =>
         {
             e.HasKey(x => x.IdEmpleado);
-            // Uno a uno, igual que en Cliente: cada empleado tiene su domicilio (S6).
-            e.HasOne(x => x.Domicilio).WithOne().HasForeignKey<Empleado>(x => x.IdDomicilio);
+            // Uno a uno, igual que en Cliente, con la clave foránea en DOMICILIO (id_empleado).
+            e.HasOne(x => x.Domicilio).WithOne().HasForeignKey<Domicilio>(d => d.IdEmpleado);
         });
 
         modelo.Entity<Usuario>(e =>
@@ -126,6 +183,20 @@ public class AtepDbContext : DbContext
             e.HasKey(d => d.IdDetallePago);
             e.HasOne(d => d.Pago).WithMany(p => p.Detalles).HasForeignKey(d => d.IdPago);
             e.HasOne(d => d.TipoPago).WithMany().HasForeignKey(d => d.IdTipoPago);
+        });
+
+        // RN31: el historial de cambios. Quién lo hizo puede quedar vacío: lo hizo el sistema.
+        modelo.Entity<HistorialCambio>(e =>
+        {
+            e.HasKey(h => h.IdHistorial);
+            e.HasOne(h => h.Usuario).WithMany().HasForeignKey(h => h.IdUsuario);
+        });
+
+        // RN29: los códigos para recuperar la clave.
+        modelo.Entity<RecuperacionClave>(e =>
+        {
+            e.HasKey(r => r.IdRecuperacion);
+            e.HasOne(r => r.Usuario).WithMany().HasForeignKey(r => r.IdUsuario);
         });
 
         // Nombres: en C# usamos PascalCase y en MySQL snake_case, como en el DER.

@@ -2,7 +2,8 @@
 //
 // Se guarda en localStorage para no tener que entrar de nuevo al recargar la página. El token
 // vence a las 8 horas (RN25); la API también rechaza al usuario que se dio de baja (RN26), y en
-// ese caso api.js cierra la sesión.
+// ese caso api.js cierra la sesión. Si el usuario entró con una clave temporal que le puso el
+// administrador, tiene que cambiarla antes de hacer cualquier otra cosa (RN29).
 
 const CLAVE = 'atep.sesion';
 
@@ -45,6 +46,9 @@ export const haySesion = () => sesion !== null && new Date(sesion.expira) > new 
 export const token = () => sesion?.token ?? null;
 export const usuario = () => sesion?.usuario ?? null;
 
+/** RN29: entró con una clave temporal y lo único que puede hacer es cambiarla, en «Mi cuenta». */
+export const debeCambiarClave = () => Boolean(sesion?.usuario?.debeCambiarClave);
+
 /** RN19: ¿el perfil del usuario tiene este permiso? Consultar no pide ninguno. */
 export const puede = (permiso) => Boolean(sesion?.usuario?.permisos?.includes(permiso));
 
@@ -56,4 +60,6 @@ export const PERMISOS = {
   espacios: 'ESPACIOS_GESTIONAR',
   mediosPago: 'MEDIOS_PAGO_GESTIONAR',
   usuarios: 'USUARIOS_GESTIONAR',
+  eventosOficiales: 'EVENTOS_OFICIALES', // RN33: registrar eventos oficiales de ATEP, sin cargo
+  historial: 'HISTORIAL_CONSULTAR', // RN31: buscar en el historial de cambios de todo el sistema
 };

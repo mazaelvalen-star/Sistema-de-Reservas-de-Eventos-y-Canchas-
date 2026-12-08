@@ -39,7 +39,7 @@ public class PerfilService
 
     public async Task<PerfilDto> CrearAsync(PerfilCrearDto dto)
     {
-        var nombre = dto.Nombre.Trim();
+        var nombre = Texto.Limpio(dto.Nombre);
         if (await _db.Perfiles.AnyAsync(p => p.Nombre == nombre))
             throw new ReglaNegocioException("DUPLICADO", $"Ya existe el perfil «{nombre}».");
         var permisos = await BuscarPermisosAsync(dto.Permisos);

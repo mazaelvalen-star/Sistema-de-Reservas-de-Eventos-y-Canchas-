@@ -88,7 +88,7 @@ El sistema permitirá administrar el proceso de una reserva desde el registro in
 
 Dentro del alcance del proyecto se incluirán las siguientes funcionalidades:
 
-- **Gestión de clientes:** permitirá registrar, consultar, modificar y eliminar los datos de los clientes asociados a las reservas.
+- **Gestión de clientes:** permitirá registrar, consultar, modificar y dar de baja los datos de los clientes asociados a las reservas.
 
 - **Gestión de espacios:** permitirá registrar y administrar los diferentes espacios disponibles dentro del complejo, como salones, quinchos, cantina u otros sectores destinados a la realización de eventos.
 
@@ -278,13 +278,15 @@ Permitirá:
 - Registrar clientes.
 - Consultar clientes.
 - Modificar sus datos.
-- Eliminar clientes.
+- Dar de baja clientes, sin borrarlos: sus reservas y sus pagos siguen a su nombre, y se los puede volver a dar de alta.
 
 Datos principales:
 - Nombre y apellido.
 - DNI.
 - Teléfono.
 - Correo electrónico.
+- Domicilio.
+- Fecha de alta, quién lo registró y si está activo.
 
 ### 3. Gestión de espacios
 Administrará los lugares disponibles para realizar reservas.
@@ -502,10 +504,11 @@ La base de datos almacenará principalmente información relacionada con:
 - Afiliaciones.
 - Espacios.
 - Tarifas y su historial de precios.
-- Reservas.
+- Reservas, con su armado (mesas y sillas por mesa) y si ingresan antes a decorar.
 - Fechas y horarios.
 - Estados de las reservas.
 - Empleados, usuarios, perfiles y permisos.
+- El historial de cambios: quién dio de alta, cambió o dio de baja cada cosa, cuándo y por qué. Nadie lo puede modificar ni borrar.
 
 Las diferentes tablas estarán relacionadas entre sí para garantizar que cada reserva pueda asociarse correctamente con su cliente, espacio y tarifa correspondiente.
 
@@ -524,6 +527,7 @@ Permitirá realizar las operaciones necesarias para:
 - Verificar disponibilidad.
 - Aplicar las reglas necesarias para evitar reservas superpuestas.
 - Obtener la tarifa correspondiente según el tipo de cliente.
+- Validar cada dato: los que son números (DNI, teléfono, montos) no aceptan texto, y los de texto no aceptan caracteres que no van.
 
 La API permitirá organizar la lógica del sistema y facilitar la comunicación entre la interfaz utilizada por el usuario y la base de datos.
 
@@ -539,7 +543,9 @@ Permitirá:
 - Iniciar sesión con ese usuario y su contraseña.
 - Asignar a cada usuario un perfil, que define qué acciones puede realizar (por ejemplo, solo algunos perfiles pueden modificar las tarifas).
 - Dar de baja un usuario sin perder el registro de lo que hizo.
-- Registrar qué usuario cargó cada reserva, cada pago y cada cambio de precio.
+- Registrar qué usuario cargó cada reserva, cada pago y cada cambio de precio, y guardar en un historial cada cambio que hace, para que nadie pueda, por ejemplo, bajar un precio, cobrar y volver a subirlo sin que se vea.
+- Recuperar la contraseña olvidada con un código que llega por correo electrónico, o con una clave temporal que da el administrador y que hay que cambiar al entrar.
+- Bloquear el usuario por unos minutos después de varias contraseñas incorrectas seguidas.
 
 ## 🚀 Cómo probar el sistema
 
@@ -547,7 +553,7 @@ Permitirá:
 2. **API:** `dotnet run --project src/AtepReservas.Api`, que queda en `http://localhost:5080` ([instrucciones](src/README.md)).
 3. **Pantallas:** en la carpeta `frontend`, `npm install` y `npm run dev`, y abrir `http://localhost:5173` ([instrucciones](frontend/README.md)).
 
-Usuarios de prueba: `admin` (clave `Admin.2026`) y `administrativo` (clave `Atep.2026`).
+Usuarios de prueba: `admin` (clave `Admin.2026`) y `administrativo` (clave `Atep.2026`). Para probar la recuperación de la contraseña en la PC de desarrollo, el correo con el código queda como archivo en `src/AtepReservas.Api/correos-de-prueba`.
 
 ## 📆 Cronograma Estimado
 

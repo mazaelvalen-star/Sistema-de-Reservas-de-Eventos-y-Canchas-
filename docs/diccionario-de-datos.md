@@ -1,6 +1,6 @@
 # Diccionario de datos
 
-Describe las 15 tablas de la base `atep_reservas`, que implementa el DER v8 (el modelo relacional está en
+Describe las 17 tablas de la base `atep_reservas`, que implementa el DER v9 (el modelo relacional está en
 [modelo-relacional.md](modelo-relacional.md)). La estructura sale de
 `database/01_esquema.sql`; si se cambia una tabla ahí, hay que actualizar también esta página.
 
@@ -12,7 +12,15 @@ Cómo leer las tablas:
   siguen sin confirmar están en [supuestos.md](supuestos.md).
 
 Todas las claves primarias son números que MySQL asigna automáticamente (`AUTO_INCREMENT`), y los importes son
-`DECIMAL(12,2)`, que guarda los centavos sin errores de redondeo.
+`DECIMAL(12,2)`, que guarda los centavos sin errores de redondeo. Lo que es sí o no se guarda como `BOOLEAN`
+(en MySQL, TRUE o FALSE).
+
+**Validación de números y caracteres (RNF09, 01/12/2026).** Los datos que son solo números (DNI, teléfono,
+número de ticket) y los que son solo letras (nombre y apellido) se controlan en tres lugares: la pantalla no
+deja escribir lo que no va, la API rechaza el dato con un mensaje para cada campo, y la base tiene una
+restricción `CHECK` con la misma expresión regular, por si alguien carga datos sin pasar por la API. Se
+guardan como texto (`VARCHAR`), no como número, porque son identificadores: no se hacen cuentas con ellos y un
+cero adelante importa.
 
 ## espacio
 
@@ -38,9 +46,12 @@ Además:
 
 El precio de cada espacio para afiliados y para no afiliados, con su historial (RN27). El precio no cambia por
 día ni por horario (S3, confirmado): en cada momento hay uno solo por espacio y condición, el vigente. Cuando
-cambia, la fila vigente se cierra (`fecha_hasta` = el día anterior) y se agrega otra con el precio nuevo, así
-queda registrado cuánto valía cada cosa y quién lo cargó. Las reservas que todavía no están pagadas del todo
-pasan al precio nuevo (RN21).
+cambia, la fila vigente se cierra (`fecha_hasta` = el momento del cambio) y se agrega otra con el precio
+nuevo, que vale desde ese mismo momento. Ninguna fila se pisa ni se borra, aunque el precio cambie dos veces
+el mismo día, y «quitar» una tarifa también es cerrarla: así queda registrado cuánto valía cada cosa, desde
+qué hora y quién lo cargó (corrección del 01/12/2026). El motivo de cada cambio queda en `historial_cambio`.
+Las reservas que todavía no están pagadas del todo pasan al precio nuevo (RN21), y ese cambio de su total
+también queda en el historial de cada reserva.
 
 | Columna | Tipo | Obligatorio | Clave | Qué guarda |
 | --- | --- | --- | --- | --- |
@@ -49,54 +60,77 @@ pasan al precio nuevo (RN21).
 | `id_usuario_registro` | INT | Sí | FK → usuario | Quién cargó el precio (RN25). |
 | `condicion` | VARCHAR(20) | Sí | UQ compuesta | Afiliado o NoAfiliado. |
 | `monto` | DECIMAL(12,2) | Sí | — | Precio del espacio para esa condición, en pesos: por evento, o por hora en las canchas (RN07). |
-| `fecha_desde` | DATE | Sí | UQ compuesta | Primer día en que vale el precio. |
-| `fecha_hasta` | DATE | No | — | Último día en que valió. Vacío = es el precio vigente. |
+| `fecha_desde` | DATETIME(3) | Sí | UQ compuesta | Desde qué momento vale el precio: fecha y hora, con milésimas de segundo. |
+| `fecha_hasta` | DATETIME(3) | No | — | Hasta qué momento valió: el mismo instante en que empezó el precio siguiente. Vacío = es el precio vigente. |
 | `vigente` | TINYINT | — | UQ compuesta | Columna calculada por MySQL: 1 si `fecha_hasta` está vacía, NULL si no. No se carga: existe para el UNIQUE de abajo. |
 
 Además:
 
 - `uq_tarifa_vigente`: a lo sumo una tarifa vigente por espacio y condición (RN27). Las filas con `vigente` en
   NULL, las del historial, no chocan entre sí.
-- `uq_tarifa_desde`: un espacio no tiene dos precios que empiecen el mismo día para la misma condición. Si el
-  precio se corrige el mismo día en que empezó, se cambia esa fila.
+- `uq_tarifa_desde`: un espacio no tiene dos precios que empiecen en el mismo instante para la misma
+  condición. Como se guarda la hora, dos cambios del mismo día son dos filas distintas.
 - `ck_tarifa_condicion`: la condición es Afiliado o NoAfiliado.
 - `ck_tarifa_monto`: el monto es mayor a cero.
 - `ck_tarifa_vigencia`: `fecha_hasta` no es anterior a `fecha_desde`.
 
 ## cliente
 
-La persona que reserva. No usa el sistema: sus datos los carga la administración.
+La persona que reserva. No usa el sistema: sus datos los carga la administración. No se borra: se da de
+baja (RN11), porque sus reservas y sus pagos siguen a su nombre.
 
 | Columna | Tipo | Obligatorio | Clave | Qué guarda |
 | --- | --- | --- | --- | --- |
 | `id_cliente` | INT | Sí | PK | Identificador del cliente. |
-| `id_domicilio` | INT | Sí | FK → domicilio, UQ | Su domicilio. |
 | `dni` | VARCHAR(10) | Sí | UQ | 7 u 8 números, sin puntos. No se repite. |
-| `nombre` | VARCHAR(60) | Sí | — | Nombre. |
-| `apellido` | VARCHAR(60) | Sí | — | Apellido. |
-| `telefono` | VARCHAR(25) | Sí | — | Teléfono de contacto. |
+| `nombre` | VARCHAR(60) | Sí | — | Nombre. Solo letras, espacios, apóstrofo, punto y guion. |
+| `apellido` | VARCHAR(60) | Sí | — | Apellido, con las mismas reglas que el nombre. |
+| `telefono` | VARCHAR(15) | Sí | — | Teléfono de contacto: de 7 a 15 números, con la característica y sin guiones ni espacios. |
 | `email` | VARCHAR(120) | No | — | Correo electrónico. |
 | `es_afiliado` | BOOLEAN | Sí | — | TRUE = afiliado a ATEP: paga la tarifa de afiliado (RN07). Por defecto, FALSE. |
-| `nro_afiliado` | VARCHAR(20) | No | — | Número de afiliado. Obligatorio si es afiliado (RN08). |
+| `nro_afiliado` | VARCHAR(20) | No | — | Número de afiliado: letras y números, con / o - entre medio. Obligatorio si es afiliado (RN08). |
+| `activo` | BOOLEAN | Sí | — | FALSE = dado de baja: no se le pueden registrar reservas ni turnos fijos (RN11). Por defecto, TRUE. |
+| `fecha_alta` | DATETIME | Sí | — | Cuándo se lo registró. Por defecto, el momento en que se guarda. |
+| `id_usuario_alta` | INT | Sí | FK → usuario | El usuario responsable del alta (RN25). |
 
 Además:
 
 - `ck_cliente_afiliado`: un afiliado tiene que tener número de afiliado (RN08).
 - `ck_cliente_dni`: el DNI tiene 7 u 8 números.
+- `ck_cliente_telefono`: el teléfono tiene de 7 a 15 números y nada más.
+- `ck_cliente_nombre`: el nombre y el apellido empiezan con una letra y solo tienen letras (con tilde o ñ),
+  espacios, apóstrofo, punto o guion.
+- `ck_cliente_email`: si hay email, tiene la forma `algo@algo.algo`.
+- `ck_cliente_nro_afiliado`: el número de afiliado tiene letras y números, separados como mucho por / o -.
+- Los triggers `trg_reserva_cliente_activo` y `trg_turno_fijo_cliente_activo` no dejan registrar una reserva
+  ni un turno fijo a nombre de un cliente dado de baja (RN11). Ver [Triggers](#triggers).
 
 ## domicilio
 
-La dirección de un cliente o de un empleado. Cada domicilio es de una sola persona (S6).
+La dirección de un cliente o de un empleado. Cada domicilio es de una sola persona (S6), y desde el
+01/12/2026 dice de quién es: un campo enumerado con el tipo de titular (Cliente o Empleado) y el id de esa
+persona. La clave foránea pasó de la persona al domicilio.
 
 | Columna | Tipo | Obligatorio | Clave | Qué guarda |
 | --- | --- | --- | --- | --- |
 | `id_domicilio` | INT | Sí | PK | Identificador del domicilio. |
+| `tipo_titular` | ENUM('Cliente', 'Empleado') | Sí | — | De qué tipo de persona es el domicilio. MySQL no acepta otro valor. |
+| `id_cliente` | INT | No | FK → cliente, UQ | El cliente, si `tipo_titular` es Cliente. Un cliente tiene un solo domicilio. |
+| `id_empleado` | INT | No | FK → empleado, UQ | El empleado, si `tipo_titular` es Empleado. Un empleado tiene un solo domicilio. |
 | `calle` | VARCHAR(80) | Sí | — | Calle. |
-| `numero` | VARCHAR(10) | Sí | — | Número de puerta. Es texto porque puede ser «S/N». |
+| `numero` | VARCHAR(10) | Sí | — | Número de puerta: hasta 6 números, con « bis» si corresponde, o «S/N». Es texto por eso. |
 | `piso_depto` | VARCHAR(20) | No | — | Piso y departamento. |
 | `barrio` | VARCHAR(60) | No | — | Barrio. |
 | `localidad` | VARCHAR(60) | Sí | — | Localidad. |
-| `codigo_postal` | VARCHAR(10) | No | — | Código postal. |
+| `codigo_postal` | VARCHAR(10) | No | — | Código postal: 4 números (4000) o el formato nuevo de 8 caracteres (T4000ABC). |
+
+Además:
+
+- `ck_domicilio_titular`: según `tipo_titular`, está cargado `id_cliente` o `id_empleado`, nunca los dos ni
+  ninguno. Así el enumerado y las claves no se pueden contradecir.
+- `ck_domicilio_numero` y `ck_domicilio_cp`: el número de puerta y el código postal tienen la forma de arriba.
+- `uq_domicilio_cliente` y `uq_domicilio_empleado`: una persona no tiene dos domicilios. MySQL deja repetir
+  NULL en un UNIQUE, así que muchos domicilios pueden tener vacío `id_cliente` (los de los empleados).
 
 ## reserva
 
@@ -110,10 +144,13 @@ El centro del modelo: une al cliente con los espacios, el horario y los pagos.
 | `id_turno_fijo` | INT | No | FK → turno_fijo, UQ compuesta | Si es la semana de un turno fijo, cuál (RN22). Vacío en las demás reservas. |
 | `fecha_hora_inicio` | DATETIME | Sí | UQ compuesta | Cuándo empieza el evento. |
 | `fecha_hora_fin` | DATETIME | Sí | — | Cuándo termina. Puede ser del día siguiente: los eventos terminan a las 4:00. |
-| `ingreso_decoracion` | DATETIME | No | — | Desde cuándo pueden entrar a decorar. El espacio queda ocupado desde esa hora (RN17). |
+| `lleva_decoracion` | BOOLEAN | Sí | — | TRUE = ingresan antes del evento a decorar (RN17). Por defecto, FALSE. |
+| `ingreso_decoracion` | DATETIME | No | — | Desde cuándo pueden entrar a decorar: obligatorio si `lleva_decoracion` es TRUE, y vacío si es FALSE. El espacio queda ocupado desde esa hora (RN17). |
 | `tipo_evento` | VARCHAR(60) | No | — | Cumpleaños, casamiento, partido... En un evento oficial es el nombre de la actividad, y es obligatorio (RN24). |
 | `cantidad_invitados` | INT | No | — | Invitados que informa el cliente (RN16). No puede superar la capacidad (RN03). |
-| `detalle_armado` | VARCHAR(500) | No | — | Cómo quiere las mesas y las sillas (RN16). |
+| `cantidad_mesas` | TINYINT UNSIGNED | No | — | Cuántas mesas: se elige de una lista, de 1 a 50 (RN16, C20). |
+| `sillas_por_mesa` | TINYINT UNSIGNED | No | — | Cuántas sillas en cada mesa: se elige de una lista, de 1 a 12 (RN28). Va junto con `cantidad_mesas`: o están las dos o ninguna. |
+| `detalle_armado` | VARCHAR(500) | No | — | Lo que no entra en las listas: mesa dulce, tablón para el pernil, escenario (RN16). |
 | `monto_total` | DECIMAL(12,2) | Sí | — | Suma de las tarifas de sus espacios: las canchas por hora y los demás por evento (RN07). Sigue la tarifa vigente hasta que la reserva se paga del todo (RN21). |
 | `evento_oficial` | BOOLEAN | Sí | — | TRUE = actividad del gremio, anotada como evento oficial: no tiene cliente, no se cobra, no lleva seña y queda confirmada (RN24). Por defecto, FALSE. |
 | `estado` | VARCHAR(20) | Sí | — | Pendiente, Confirmada, Cancelada o Vencida (RN05 y RN10). Solo una confirmada ocupa el espacio: una pendiente espera la seña (RN06), y una reserva solo de canchas, o un evento oficial, nace confirmada (RN20, RN24). Por defecto, Pendiente. |
@@ -122,12 +159,18 @@ El centro del modelo: une al cliente con los espacios, el horario y los pagos.
 Además:
 
 - `ck_reserva_decoracion`: el ingreso para decorar no es posterior al inicio.
+- `ck_reserva_lleva_decoracion`: si lleva decoración tiene la hora de ingreso, y si no lleva, no la tiene (RN17).
+- `ck_reserva_mesas` y `ck_reserva_sillas`: de 1 a 50 mesas (C20) y de 1 a 12 sillas por mesa (RN28).
+- `ck_reserva_armado`: la cantidad de mesas y las sillas por mesa se cargan juntas o no se carga ninguna.
 - `ck_reserva_estado`: el estado es Pendiente, Confirmada, Cancelada o Vencida.
 - `ck_reserva_horario`: el fin es posterior al inicio.
 - `ck_reserva_invitados`: si se informan invitados, son más de cero.
 - `ck_reserva_monto`: el monto no es negativo.
 - `ck_reserva_evento_oficial`: un evento oficial no tiene cliente, tiene monto 0 y lleva el nombre de la actividad; cualquier otra reserva tiene cliente (RN24).
 - `uq_reserva_turno_semana`: un turno fijo tiene una sola reserva por semana (id_turno_fijo y fecha_hora_inicio no se repiten).
+- `trg_reserva_cliente_activo`: no se registra una reserva a nombre de un cliente dado de baja (RN11).
+- Cada alta y cada cambio (de horario, de precio, de estado, de espacios, de pagos) queda en `historial_cambio`
+  con la reserva, el usuario y la hora (RN31).
 
 ## turno_fijo
 
@@ -150,6 +193,7 @@ Además:
 
 - `ck_turno_fijo_horario`: el fin es posterior al inicio.
 - `ck_turno_fijo_horas`: dura horas enteras (RN23).
+- `trg_turno_fijo_cliente_activo`: no se registra un turno fijo a nombre de un cliente dado de baja (RN11).
 
 ## reserva_espacio
 
@@ -168,16 +212,23 @@ Además:
 
 ## pago
 
-Cada pago de una reserva: la seña, un pago a cuenta o el saldo. Su total es la suma de sus detalles.
+Cada pago de una reserva: la seña, un pago a cuenta o el saldo. Su total es la suma de sus detalles. Un pago
+registrado no se puede modificar ni borrar (RN32): si hubo un error, queda a la vista en el historial.
 
 | Columna | Tipo | Obligatorio | Clave | Qué guarda |
 | --- | --- | --- | --- | --- |
 | `id_pago` | INT | Sí | PK | Identificador del pago. |
 | `id_reserva` | INT | Sí | FK → reserva | Reserva que se está pagando. |
 | `id_usuario_registro` | INT | Sí | FK → usuario | Quién cobró y registró el pago (RN25). |
-| `nro_ticket` | VARCHAR(30) | No | — | Número de comprobante que entrega el complejo. |
+| `nro_ticket` | VARCHAR(30) | No | UQ | Número del ticket que se le da al cliente: números, con un guion si tiene punto de venta (0001-00001234). Un ticket no se usa dos veces (RN32). |
 | `fecha` | DATETIME | Sí | — | Cuándo se registró el pago. Por defecto, el momento en que se guarda. |
 | `concepto` | VARCHAR(60) | Sí | — | Seña, Pago a cuenta o Saldo. |
+
+Además:
+
+- `uq_pago_ticket` y `ck_pago_ticket`: el número de ticket no se repite y tiene la forma de arriba (RN32).
+- `trg_pago_sin_modificar` y `trg_pago_sin_borrar`: la base rechaza cualquier cambio o borrado de un pago,
+  venga de la API o de una consulta escrita a mano (RN32).
 
 ## detalle_pago
 
@@ -192,8 +243,10 @@ La parte de un pago hecha con un medio. Un pago de $175.000 puede ser $100.000 e
 
 Además:
 
-- `fk_dp_pago`: si se borra la fila de `pago`, se borran también sus filas de esta tabla.
 - `ck_dp_monto`: el monto del detalle es mayor a cero.
+- `trg_detalle_pago_sin_modificar` y `trg_detalle_pago_sin_borrar`: igual que en `pago`, un detalle
+  registrado no se cambia ni se borra (RN32). Por eso el `ON DELETE CASCADE` de `fk_dp_pago` nunca llega a
+  usarse: un pago no se puede borrar.
 
 ## tipo_pago
 
@@ -212,18 +265,20 @@ se da de baja, porque su usuario quedó anotado en lo que registró (RN26).
 
 | Columna | Tipo | Obligatorio | Clave | Qué guarda |
 | --- | --- | --- | --- | --- |
-| `id_empleado` | INT | Sí | PK | Identificador del empleado. |
-| `id_domicilio` | INT | Sí | FK → domicilio, UQ | Su domicilio, igual que en `cliente` (S6). |
+| `id_empleado` | INT | Sí | PK | Identificador del empleado. Su domicilio está en `domicilio`, que lo apunta (S6). |
 | `dni` | VARCHAR(10) | Sí | UQ | Solo números, de 7 u 8 dígitos. No se repite. |
-| `nombre` | VARCHAR(60) | Sí | — | Nombre. |
+| `nombre` | VARCHAR(60) | Sí | — | Nombre. Solo letras, como en `cliente`. |
 | `apellido` | VARCHAR(60) | Sí | — | Apellido. |
-| `telefono` | VARCHAR(25) | No | — | Teléfono de contacto. |
+| `telefono` | VARCHAR(15) | No | — | Teléfono de contacto: de 7 a 15 números. |
+| `email` | VARCHAR(120) | No | — | Correo electrónico. Adonde llega el código para recuperar la clave (RN29). |
 | `cargo` | VARCHAR(60) | Sí | — | Su puesto, por ejemplo «Encargada de administración». |
 | `activo` | BOOLEAN | Sí | — | FALSE = dado de baja: su usuario tampoco puede entrar (RN26). Por defecto, TRUE. |
+| `fecha_alta` | DATETIME | Sí | — | Cuándo se lo registró. Por defecto, el momento en que se guarda. |
 
 Además:
 
 - `ck_empleado_dni`: el DNI tiene 7 u 8 dígitos, sin puntos.
+- `ck_empleado_telefono`, `ck_empleado_nombre` y `ck_empleado_email`: las mismas reglas que en `cliente`.
 
 ## usuario
 
@@ -238,8 +293,15 @@ puede hacer (RN19). No se borra: se da de baja (RN26).
 | `nombre_usuario` | VARCHAR(50) | Sí | UQ | Con el que inicia sesión. No se repite, sin importar mayúsculas. |
 | `clave_hash` | VARCHAR(255) | Sí | — | La clave no se guarda: se guarda su hash con sal (PBKDF2), que no se puede volver atrás. |
 | `activo` | BOOLEAN | Sí | — | FALSE = dado de baja: no puede iniciar sesión y su token deja de valer (RN26). Por defecto, TRUE. |
+| `debe_cambiar_clave` | BOOLEAN | Sí | — | TRUE = entró con una clave temporal que le puso el administrador: hasta que la cambie, no puede hacer otra cosa (RN29). Por defecto, FALSE. |
+| `intentos_fallidos` | TINYINT UNSIGNED | Sí | — | Claves incorrectas seguidas. Vuelve a 0 al entrar bien. Por defecto, 0. |
+| `bloqueado_hasta` | DATETIME | No | — | Si llegó a 5 claves incorrectas seguidas, hasta cuándo no puede entrar: 15 minutos (RN30). Vacío = no está bloqueado. |
 | `fecha_alta` | DATETIME | Sí | — | Cuándo se creó. Por defecto, el momento en que se guarda. |
 | `ultimo_ingreso` | DATETIME | No | — | La última vez que inició sesión. Vacío = nunca entró. |
+
+Además:
+
+- `ck_usuario_nombre`: el nombre de usuario tiene de 3 a 50 letras sin tilde, números, punto, guion o guion bajo.
 
 ## perfil
 
@@ -277,10 +339,78 @@ Cuáles van en cada perfil es un supuesto (C18).
 La clave primaria es compuesta: las dos columnas juntas. Así un perfil no puede tener dos veces el mismo
 permiso.
 
+## historial_cambio
+
+El historial de cambios (RN31, corrección del 01/12/2026): cada alta, modificación y baja de cualquier tabla,
+con quién la hizo, cuándo, qué valores tenía antes y cuáles después, y por qué. Lo escribe la API sola, en la
+misma transacción que el cambio: si el cambio se guarda, su fila del historial también, y si falla, ninguno
+de los dos. Así se ve, por ejemplo, si alguien bajó el precio de una reserva, la cobró y después lo volvió a
+subir. Nadie lo puede modificar ni borrar, ni siquiera desde MySQL (ver [Triggers](#triggers)).
+
+| Columna | Tipo | Obligatorio | Clave | Qué guarda |
+| --- | --- | --- | --- | --- |
+| `id_historial` | BIGINT | Sí | PK | Identificador. BIGINT porque es la tabla que más crece. |
+| `fecha_hora` | DATETIME(3) | Sí | — | Cuándo pasó, con milésimas: ordena dos cambios del mismo segundo. Por defecto, el momento en que se guarda. |
+| `id_usuario` | INT | No | FK → usuario | Quién lo hizo. Vacío = lo hizo el sistema solo: vencer una reserva sin seña, renovar las semanas de un turno fijo, bloquear un usuario. |
+| `tabla` | VARCHAR(30) | Sí | — | La tabla donde cambió algo: reserva, pago, tarifa, cliente... |
+| `id_registro` | INT | Sí | — | La clave primaria de la fila que cambió, en esa tabla. No es una clave foránea: puede ser de cualquier tabla. |
+| `id_reserva` | INT | No | FK → reserva | La reserva a la que pertenece el cambio, si es de una reserva, de sus espacios o de sus pagos. Sirve para ver toda la historia de una reserva junta. |
+| `accion` | ENUM('Alta', 'Modificacion', 'Baja') | Sí | — | Qué pasó. Baja es una fila que se borró (por ejemplo, un espacio que se saca de una reserva). Una baja lógica (dar de baja un cliente, cancelar una reserva) es una Modificacion del campo `activo` o `estado`. |
+| `detalle` | JSON | No | — | Los campos que cambiaron, con su valor de antes y de después: `[{"campo": "monto_total", "antes": 350000, "despues": 300000}]`. Las claves y los códigos no se guardan: en su lugar va `******`. |
+| `motivo` | VARCHAR(200) | No | — | Lo que escribió el usuario (por qué cancela, por qué cambia un precio) o qué hizo el sistema. |
+
+Además:
+
+- `trg_historial_sin_modificar` y `trg_historial_sin_borrar`: la base rechaza cualquier cambio o borrado.
+- Los cambios de `ultimo_ingreso` e `intentos_fallidos` de un usuario no se anotan: pasan en cada inicio de
+  sesión y no cambian nada de lo que el usuario puede hacer. El bloqueo, en cambio, sí se anota.
+
+## recuperacion_clave
+
+Los códigos para recuperar una clave olvidada (RN29). Quien se olvidó la clave pide un código desde la pantalla
+de inicio de sesión; la API lo manda al email del empleado y guarda acá su hash, nunca el código.
+
+| Columna | Tipo | Obligatorio | Clave | Qué guarda |
+| --- | --- | --- | --- | --- |
+| `id_recuperacion` | INT | Sí | PK | Identificador. |
+| `id_usuario` | INT | Sí | FK → usuario | De quién es el código. |
+| `codigo_hash` | VARCHAR(255) | Sí | — | El hash del código de 6 números (PBKDF2, como las claves). |
+| `fecha_solicitud` | DATETIME | Sí | — | Cuándo se pidió. Por defecto, el momento en que se guarda. |
+| `vence` | DATETIME | Sí | — | Hasta cuándo vale: 15 minutos después de pedirlo. |
+| `intentos` | TINYINT UNSIGNED | Sí | — | Cuántas veces se escribió mal. Con 5, el código deja de valer. Por defecto, 0. |
+| `usado` | BOOLEAN | Sí | — | TRUE = ya se usó, o se pidió uno nuevo después. Un código sirve una sola vez. Por defecto, FALSE. |
+
+Además:
+
+- `ck_recuperacion_vence`: vence después de pedirse.
+- `ck_recuperacion_intentos`: no pasa de 5 intentos.
+- La API no deja pedir más de 3 códigos por hora para el mismo usuario, y responde lo mismo exista o no el
+  usuario, para que nadie pueda averiguar qué usuarios hay.
+
+## Triggers
+
+Un trigger es código que MySQL corre solo antes o después de un INSERT, UPDATE o DELETE. Estos frenan el
+cambio con `SIGNAL`, que lo hace fallar con un mensaje. El mensaje empieza con la regla entre corchetes, y la
+API lo usa para responder un error 422 con esa regla.
+
+| Trigger | Tabla | Cuándo | Qué hace |
+| --- | --- | --- | --- |
+| `trg_historial_sin_modificar` | historial_cambio | BEFORE UPDATE | Rechaza el cambio: «[HISTORIAL] El historial de cambios no se puede modificar.» |
+| `trg_historial_sin_borrar` | historial_cambio | BEFORE DELETE | Rechaza el borrado. |
+| `trg_pago_sin_modificar` | pago | BEFORE UPDATE | Rechaza el cambio: «[PAGO] Un pago registrado no se puede modificar.» (RN32) |
+| `trg_pago_sin_borrar` | pago | BEFORE DELETE | Rechaza el borrado (RN32). |
+| `trg_detalle_pago_sin_modificar` | detalle_pago | BEFORE UPDATE | Igual que en pago (RN32). |
+| `trg_detalle_pago_sin_borrar` | detalle_pago | BEFORE DELETE | Igual que en pago (RN32). |
+| `trg_reserva_cliente_activo` | reserva | BEFORE INSERT | Si el cliente está dado de baja: «[RN11] El cliente está dado de baja: no se le pueden registrar reservas.» |
+| `trg_turno_fijo_cliente_activo` | turno_fijo | BEFORE INSERT | Lo mismo con los turnos fijos (RN11). |
+
 ## Índices agregados
 
 MySQL crea por su cuenta los índices de las claves primarias, foráneas y únicas. Además se agregaron
-estos dos, para las consultas más frecuentes:
+estos, para las consultas más frecuentes:
 
 - `ix_reserva_horario`, en `reserva` (estado, fecha_hora_inicio, fecha_hora_fin): lo usan el calendario y el control de superposición (RN01), que buscan por estado y horario.
 - `ix_re_espacio`, en `reserva_espacio` (id_espacio, id_reserva): sirve para encontrar rápido las reservas de un espacio.
+- `ix_historial_reserva`, en `historial_cambio` (id_reserva, fecha_hora): la historia de una reserva, en orden.
+- `ix_historial_registro`, en `historial_cambio` (tabla, id_registro): la historia de un cliente, una tarifa o un usuario.
+- `ix_historial_fecha`, en `historial_cambio` (fecha_hora): la búsqueda por fechas de la pantalla del historial.

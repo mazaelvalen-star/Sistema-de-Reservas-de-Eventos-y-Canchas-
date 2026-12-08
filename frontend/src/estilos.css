@@ -500,6 +500,11 @@ fieldset {
   min-width: 150px;
 }
 
+.filtros .campo-chico {
+  min-width: 110px;
+  max-width: 150px;
+}
+
 .buscador {
   flex: 1 1 260px;
 }
@@ -1316,6 +1321,173 @@ td.acciones-fila {
   grid-column: 2;
   color: var(--gris);
   font-size: 0.88rem;
+}
+
+/* ---------------------------------------------------------------- validación de los campos
+   Corrección de la cátedra (01/12/2026): qué dato está mal se dice al lado de cada campo, en rojo.
+   El aviso en ámbar es el que aparece un momento cuando se borra una letra que no va. */
+
+.campo .mensaje-campo {
+  color: var(--vencida);
+  font-weight: 500;
+}
+
+.campo .mensaje-campo.aviso-campo {
+  color: var(--pendiente);
+}
+
+.campo.invalido > span {
+  color: var(--vencida);
+}
+
+.campo.invalido input,
+.campo.invalido select,
+.campo.invalido textarea {
+  border-color: var(--vencida);
+  background: #fffaf8;
+}
+
+.subtitulo {
+  font-size: 1.05rem;
+  color: var(--cancha);
+  margin: 0.25rem 0 -0.25rem;
+}
+
+/* Clientes dados de baja: siguen en la lista (con su historial), pero apagados. */
+tbody tr.fila-baja td {
+  color: var(--gris-claro);
+}
+
+/* Recuadros: en ámbar lo que hay que hacer (cambiar la clave temporal), en verde lo que pasó. */
+.alerta,
+.informacion {
+  border-radius: var(--radio);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.alerta {
+  border: 1px solid #ecd29a;
+  border-left: 4px solid var(--pendiente);
+  background: var(--pendiente-fondo);
+  color: #5c3a06;
+}
+
+.informacion {
+  border: 1px solid #bcdcc9;
+  border-left: 4px solid var(--confirmada);
+  background: var(--confirmada-fondo);
+  color: var(--cancha-oscura);
+}
+
+.alerta p:last-child,
+.informacion p:last-child {
+  margin-bottom: 0;
+}
+
+.enlace-chico {
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.login-formulario .enlace-chico {
+  justify-self: center;
+}
+
+.enlaces-chicos {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- historial de cambios (RN31)
+   Una línea de tiempo: un punto por cada alta (lleno), cambio (hueco) o baja (rojo). Lo que hizo
+   el sistema solo (vencimientos, renovaciones, bloqueos) va en gris. */
+
+.historial {
+  list-style: none;
+  margin: 0 0 0 0.45rem;
+  padding: 0 0 0 1.1rem;
+  border-left: 2px solid var(--linea);
+}
+
+.historial-item {
+  position: relative;
+  padding-bottom: 1.1rem;
+}
+
+.historial-item:last-child {
+  padding-bottom: 0;
+}
+
+.historial-item::before {
+  content: '';
+  position: absolute;
+  left: calc(-1.1rem - 7px);
+  top: 0.3rem;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--papel);
+  border: 2px solid var(--cancha);
+}
+
+.historial-alta::before {
+  background: var(--cancha);
+}
+
+.historial-baja::before {
+  border-color: var(--vencida);
+  background: var(--vencida);
+}
+
+.historial-sistema::before {
+  border-color: var(--gris-claro);
+  background: var(--papel);
+}
+
+.historial-cabecera a {
+  font-weight: 600;
+  margin-left: 0.25rem;
+}
+
+.historial-quien {
+  color: var(--gris);
+  font-size: 0.86rem;
+  margin-top: 0.1rem;
+}
+
+.historial-cambios {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.92rem;
+}
+
+.historial-cambios li > span {
+  color: var(--gris);
+}
+
+.historial-cambios del {
+  color: var(--vencida);
+}
+
+.historial-cambios ins {
+  color: var(--confirmada);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.historial-motivo {
+  margin: 0.4rem 0 0;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.9rem;
+  background: var(--tiza);
+  border-left: 3px solid var(--marca);
+  border-radius: 0 var(--radio) var(--radio) 0;
 }
 
 /* ---------------------------------------------------------------- pantallas chicas */

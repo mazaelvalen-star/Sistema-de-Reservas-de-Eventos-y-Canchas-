@@ -9,6 +9,7 @@ public class DetallePagoCrearDto
     public int IdTipoPago { get; set; }
 
     [Range(0.01, 100_000_000, ErrorMessage = "Cada monto tiene que ser mayor a 0.")]
+    [DosDecimales]
     public decimal Monto { get; set; }
 }
 
@@ -18,11 +19,14 @@ public class DetallePagoCrearDto
 /// </summary>
 public class PagoCrearDto
 {
+    /// <summary>RN32: el número del ticket que se le dio al cliente. Solo números; no se repite.</summary>
     [StringLength(30)]
+    [RegularExpression(Patron.Ticket, ErrorMessage = Patron.MensajeTicket)]
     public string? NroTicket { get; set; }
 
     [Required(ErrorMessage = "Indicá el concepto: Seña, Pago a cuenta o Saldo.")]
-    [StringLength(60)]
+    [StringLength(60, ErrorMessage = "El concepto tiene como mucho 60 caracteres.")]
+    [RegularExpression(Patron.TextoCorto, ErrorMessage = "El concepto: " + Patron.MensajeTextoCorto)]
     public string Concepto { get; set; } = string.Empty;
 
     // [ApiController] también valida cada detalle de la lista con sus propios atributos.

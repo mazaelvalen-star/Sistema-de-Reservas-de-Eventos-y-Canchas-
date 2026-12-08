@@ -1,8 +1,10 @@
 // Turnos fijos (RN22): un cliente juega en la misma cancha, el mismo día y a la misma hora todas
 // las semanas, hasta que deja de venir. Cada semana es una reserva que se paga cuando juegan.
+// Un cliente dado de baja no puede tener turnos nuevos (RN11). Antes de registrar el turno se
+// pregunta, porque reserva varias semanas de una vez (corrección de la cátedra, 01/12/2026).
 
 import { borrar, get, post } from '../api.js';
-import { buscadorDeClientes, camposHorario, leerHorario } from '../componentes.js';
+import { buscadorDeClientes, camposHorario, leerHorario, nombreCliente } from '../componentes.js';
 import { fechaCorta, fechaHora, isoDia, rango } from '../formato.js';
 import { html } from '../html.js';
 import { cabecera, ir } from '../navegacion.js';
@@ -45,6 +47,14 @@ function nuevoTurno(canchas) {
         if (!cliente) return mostrarError(caja, { message: 'Elegí el cliente.' });
         if (!form.elements.idEspacio.value) return mostrarError(caja, { message: 'Elegí la cancha.' });
         if (!horario) return mostrarError(caja, { message: 'Completá el día y el horario del primer turno.' });
+        const cancha = canchas.find((c) => String(c.idEspacio) === form.elements.idEspacio.value);
+        const si = await confirmar({
+          titulo: 'Registrar el turno fijo',
+          texto: `${nombreCliente(cliente)} en ${cancha?.nombre ?? 'la cancha'}: ${rango(horario.inicio, horario.fin)}, ` +
+            'y después todas las semanas, el mismo día y a la misma hora. Se reservan ya las próximas semanas. ¿Lo registro?',
+          boton: 'Registrar el turno fijo',
+        });
+        if (!si) return;
         try {
           const turno = await mientrasEspera(form.querySelector('button[type=submit]'), () =>
             post('/turnos-fijos', {

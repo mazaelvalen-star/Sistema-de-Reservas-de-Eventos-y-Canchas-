@@ -16,16 +16,33 @@ public class ReservaModificarDto
     [Required(ErrorMessage = "Falta la fecha y hora de fin.")]
     public DateTime? FechaHoraFin { get; set; }
 
+    /// <summary>
+    /// RN17 (cátedra, 01/12/2026): ¿ingresan antes a decorar? Si es true, hace falta
+    /// IngresoDecoracion; si es false, no se manda. Si no se manda, se deduce de IngresoDecoracion.
+    /// </summary>
+    public bool? LlevaDecoracion { get; set; }
+
     public DateTime? IngresoDecoracion { get; set; }   // RN17
 
-    [StringLength(60)]
+    [StringLength(60, ErrorMessage = "El tipo de evento tiene como mucho 60 caracteres.")]
+    [RegularExpression(Patron.TextoCorto, ErrorMessage = "El tipo de evento: " + Patron.MensajeTextoCorto)]
     public string? TipoEvento { get; set; }
 
-    [Range(1, 5000, ErrorMessage = "La cantidad de invitados tiene que ser mayor a 0.")]
+    [Range(1, 5000, ErrorMessage = "La cantidad de invitados es un número entre 1 y 5000.")]
     public int? CantidadInvitados { get; set; }        // RN16
 
-    [StringLength(500)]
-    public string? DetalleArmado { get; set; }         // RN16
+    /// <summary>RN16: el armado se elige de una lista. SUPUESTO C20: hasta 50 mesas.</summary>
+    [Range(1, 50, ErrorMessage = "La cantidad de mesas es un número entre 1 y 50.")]
+    public int? CantidadMesas { get; set; }
+
+    /// <summary>RN28 (cátedra, 01/12/2026): cada mesa lleva como mucho 12 sillas.</summary>
+    [Range(1, 12, ErrorMessage = "Cada mesa lleva entre 1 y 12 sillas.")]
+    public int? SillasPorMesa { get; set; }
+
+    /// <summary>RN16: lo que no entra en las listas, como la mesa dulce o un tablón.</summary>
+    [StringLength(500, ErrorMessage = "El detalle del armado tiene como mucho 500 caracteres.")]
+    [RegularExpression(Patron.TextoLibre, ErrorMessage = "El detalle del armado: " + Patron.MensajeTextoLibre)]
+    public string? DetalleArmado { get; set; }
 }
 
 /// <summary>
@@ -49,6 +66,14 @@ public class ReservaCrearDto : ReservaModificarDto
     public bool EventoOficial { get; set; }
 }
 
+/// <summary>Por qué se cancela una reserva (opcional): queda en el historial de cambios (RN31).</summary>
+public class CancelacionDto
+{
+    [StringLength(200, ErrorMessage = "El motivo tiene como mucho 200 caracteres.")]
+    [RegularExpression(Patron.TextoLibre, ErrorMessage = "El motivo: " + Patron.MensajeTextoLibre)]
+    public string? Motivo { get; set; }
+}
+
 /// <summary>
 /// Una fila del calendario. IdTurnoFijo dice de qué turno fijo es la semana (RN22). En un evento
 /// oficial (RN24), Cliente trae «Evento oficial:» y el nombre de la actividad.
@@ -65,9 +90,12 @@ public record ReservaDetalleDto(
     string Cliente,             // «Apellido, Nombre», o «Evento oficial:» y el nombre de la actividad
     DateTime FechaHoraInicio,
     DateTime FechaHoraFin,
+    bool LlevaDecoracion,       // RN17: ¿ingresan antes a decorar?
     DateTime? IngresoDecoracion,
     string? TipoEvento,
     int? CantidadInvitados,
+    int? CantidadMesas,         // RN16
+    int? SillasPorMesa,         // RN28: hasta 12
     string? DetalleArmado,
     int? IdTurnoFijo,           // RN22: de qué turno fijo es esta semana; null en las demás
     EstadoReserva Estado,

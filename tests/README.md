@@ -2,10 +2,10 @@
 
 | Prueba | Qué verifica | Dónde está |
 | --- | --- | --- |
-| Automáticas de la API | 169 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
-| Restricciones de la base (MAN-02) | 34 intentos de guardar o borrar datos que la base no debe permitir. | `restricciones.sql` |
+| Automáticas de la API | 242 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
+| Restricciones de la base (MAN-02) | 57 intentos de guardar, cambiar o borrar datos que la base no debe permitir. | `restricciones.sql` |
 | Vencimiento de reservas (MAN-01) | Que una reserva pendiente que no recibe la seña en 72 horas pasa a `Vencida` y ya no acepta pagos (C12). | Se hace a mano, más abajo. |
-| Recorrido de las pantallas (MAN-03) | Que cada pantalla funcione con la API de verdad: reservar, cobrar, cancelar, cambiar un precio y los permisos de cada perfil. | Se hace a mano, más abajo. |
+| Recorrido de las pantallas (MAN-03) | Que cada pantalla funcione con la API de verdad: reservar, cobrar, cancelar, cambiar un precio, los permisos de cada perfil, la validación de cada campo, el historial y la recuperación de la clave. | Se hace a mano, más abajo. |
 
 Todas arrancan con **la base recién creada**: los casos dependen de los datos iniciales (los clientes
 1 y 2, los espacios 1 a 7, los usuarios `admin` y `administrativo`), y cada corrida deja reservas,
@@ -31,7 +31,7 @@ pagos y usuarios cargados.
 
 Cada caso ocupa un renglón, con `OK` o `FALLA`. Cuando un caso falla, debajo aparece el pedido, el
 código que devolvió la API y la respuesta. La última línea es el resumen, que tiene que decir
-`Resultado: 169 de 169 casos aprobados.`
+`Resultado: 242 de 242 casos aprobados.`
 
 Desde el Sprint 3 todo pide haber iniciado sesión (RN25). El programa arranca iniciando sesión como
 `admin` (clave `Admin.2026`) y manda su token en cada pedido; algunos casos usan el token de otro
@@ -71,7 +71,7 @@ usuarios (C18).
 
 | Caso | Verifica | Qué se prueba | Respuesta esperada |
 | --- | --- | --- | --- |
-| SES-01 | RN25 | Iniciar sesión con usuario y clave: devuelve el token, el perfil y sus permisos | 200 |
+| SES-01 | RN25 | Iniciar sesión con usuario y clave: devuelve el token, el perfil y sus nueve permisos | 200 |
 | SES-02 | RN25 | Clave incorrecta | 401 |
 | SES-03 | RN25 | Usuario que no existe: el mismo mensaje que con la clave incorrecta, así no se sabe qué usuarios hay | 401 |
 | SES-04 | RN25 | Sin iniciar sesión no se puede consultar nada | 401 |
@@ -108,16 +108,21 @@ usuarios (C18).
 | CLI-01 | RF04 | Listar los clientes | 200 |
 | CLI-02 | RF04 | Buscar por DNI | 200 |
 | CLI-03 | RF04 | Buscar por apellido sin tilde: «perez» encuentra a Pérez | 200 |
-| CLI-04 | RF03 | Registrar una clienta afiliada con su domicilio | 201 |
+| CLI-04 | RF03 | Registrar una clienta afiliada con su domicilio: queda activa, con su fecha de alta y quién la registró | 201 |
 | CLI-05 | RF03 | DNI que ya existe | 409 |
 | CLI-06 | RN08 | Afiliado sin número de afiliado | 400 |
 | CLI-07 | RF03 | DNI con puntos | 400 |
 | CLI-08 | C8 | Cliente sin domicilio | 400 |
 | CLI-09 | RF05 | Modificar teléfono y domicilio; al dejar de ser afiliada se quita el número | 200 |
 | CLI-10 | RF05 | Cambiar el DNI por el de otro cliente | 409 |
-| CLI-11 | RN11 | Eliminar un cliente que tiene reservas | 409 |
-| CLI-12 | RF06 | Eliminar un cliente sin reservas | 204 |
-| CLI-13 | RF06 | El cliente eliminado ya no existe | 404 |
+| CLI-11 | RN11 | Dar de baja a un cliente que tiene una reserva por delante: primero hay que cancelarla | 409 |
+| CLI-12 | RN11 | Dar de baja a un cliente sin reservas | 204 |
+| CLI-13 | RN11 | El cliente no se borra: sigue existiendo, dado de baja (activo en false) | 404 |
+| CLI-14 | RN11 | Entre los activos ya no aparece | 200 |
+| CLI-15 | RN11 | A un cliente dado de baja no se le registran reservas (lo frena un trigger de la base) | 422 |
+| CLI-16 | RN11 | Ni turnos fijos | 422 |
+| CLI-17 | RN11 | Un DNI que ya está, aunque el cliente esté de baja: se avisa que hay que volver a darlo de alta | 409 |
+| CLI-18 | RN11 | Volver a darlo de alta | 200 |
 
 ### Reservas
 
@@ -126,7 +131,7 @@ canchas no llevan seña y nacen confirmadas (RN20). Por eso los choques (RN01) s
 
 | Caso | Verifica | Qué se prueba | Respuesta esperada |
 | --- | --- | --- | --- |
-| RES-01 | RN05 | Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado, una seña mínima de $50.000 y anotado quién la registró | 201 |
+| RES-01 | RN05 | Reservar el Quincho 1: queda pendiente, con tarifa de no afiliado, la seña mínima del quincho ($20.000) y anotado quién la registró | 201 |
 | RES-02 | RN06 | Sin seña no se guarda la fecha: otra reserva del Quincho 1 que se pisa (22 a 02) también entra | 201 |
 | RES-03 | RN06 | Las reservas pendientes no ocupan: los dos quinchos siguen libres de 20 a 23 | 200 |
 | RES-04 | RN20 | Cancha de fútbol de 18 a 20: no lleva seña, queda confirmada y se cobra por hora | 201 |
@@ -206,23 +211,25 @@ casos comparan contra la fecha de hoy, dependen del reloj de la computadora.
 | TAR-01 | RF07 | Lista de precios: 14 tarifas | 200 |
 | TAR-02 | RF07 | Lista de precios para no afiliados | 200 |
 | TAR-03 | S3 | Un espacio tiene dos tarifas, una por condición | 200 |
-| TAR-04 | RN27 | Cambiar un precio: el nuevo vale desde hoy y queda anotado quién lo cambió | 200 |
-| TAR-05 | RN27 | El precio anterior no se pierde: queda en el historial, valiendo hasta ayer | 200 |
+| TAR-04 | RN27 | Cambiar un precio: el nuevo vale desde ahora y queda anotado quién lo cambió | 200 |
+| TAR-05 | RN27 | El precio anterior no se pierde: queda en el historial, valiendo hasta el momento del cambio | 200 |
 | TAR-06 | RN21 | La reserva pagada del todo conserva su precio ($150.000) | 200 |
 | TAR-07 | RN21 | La reserva con seña pero con saldo pasa al precio nuevo ($180.000) | 200 |
 | TAR-08 | RN07 | Una reserva nueva usa la tarifa nueva ($180.000) | 201 |
 | TAR-09 | RN27 | Cambiar el precio de la cantina para afiliados | 200 |
-| TAR-10 | RN27 | Un segundo cambio el mismo día corrige ese precio en vez de agregar otro | 200 |
-| TAR-11 | RN27 | En el historial de la cantina hay dos precios, no tres | 200 |
+| TAR-10 | RN27 | Un segundo cambio el mismo día también es un precio nuevo: ninguno se pisa | 200 |
+| TAR-11 | RN27 | En el historial de la cantina están los tres precios, cada uno con su desde y su hasta | 200 |
 | TAR-12 | RF08 | Tarifa de un espacio que no existe | 404 |
 | TAR-13 | RF08 | Condición que no existe (Jubilado) | 400 |
 | TAR-14 | RF08 | Monto en cero | 400 |
 | TAR-15 | RF08 | Quitar la tarifa de no afiliados de la cancha de pádel | 204 |
 | TAR-16 | RN07 | Sin tarifa para su condición, el espacio no se puede reservar | 422 |
 | TAR-17 | RF08 | Quitar una tarifa que no está | 404 |
-| TAR-18 | RN27 | La tarifa quitada queda en el historial, valiendo hasta ayer | 200 |
+| TAR-18 | RN27 | La tarifa quitada no se borra: queda en el historial, valiendo hasta el momento en que se quitó | 200 |
 | TAR-19 | RF08 | Volver a definir la tarifa quitada | 200 |
 | TAR-20 | RF07 | Tarifas de un espacio que no existe | 404 |
+| TAR-21 | RN27 | Poner el mismo precio que ya está: no hay nada que cambiar | 422 |
+| TAR-22 | RN31 | En la reserva queda el cambio de precio que trajo la tarifa: quién, cuándo, de cuánto a cuánto y por qué | 200 |
 
 ### Medios de pago
 
@@ -247,7 +254,7 @@ cambiarlo también en `Program.cs`, donde TUR-01 y TUR-02 calculan cuántas sema
 | --- | --- | --- | --- |
 | TUR-01 | RN22 | Turno fijo de pádel: reserva el mismo día y horario todas las semanas | 201 |
 | TUR-02 | RN22 | Cada semana es una reserva de cancha: confirmada, sin seña y a $25.000 | 200 |
-| TUR-03 | RN22 | Dentro de un mes, la cancha de pádel sigue ocupada en ese horario | 200 |
+| TUR-03 | RN22 | Cuatro semanas después, la cancha de pádel sigue ocupada en ese horario | 200 |
 | TUR-04 | RN01 | Otra reserva en una semana del turno: rechazada | 409 |
 | TUR-05 | RN22 | Turno fijo en un espacio que no es cancha | 422 |
 | TUR-06 | RN23 | Turno fijo de una hora y media | 422 |
@@ -289,14 +296,14 @@ pruebas hay que recrear la base, como siempre.
 | --- | --- | --- | --- |
 | USU-01 | RN25 | Listar los usuarios: los dos de los datos iniciales | 200 |
 | USU-02 | RN19 | Listar los perfiles, con sus permisos y cuántos usuarios los tienen | 200 |
-| USU-03 | RN19 | Los permisos que se pueden repartir: siete | 200 |
-| USU-04 | RN25 | Registrar una empleada con su domicilio: todavía no tiene usuario | 201 |
+| USU-03 | RN19 | Los permisos que se pueden repartir: nueve | 200 |
+| USU-04 | RN25 | Registrar una empleada con su domicilio y su email: todavía no tiene usuario | 201 |
 | USU-05 | RN25 | DNI de empleado repetido | 409 |
 | USU-06 | RN25 | Clave de menos de 8 caracteres | 400 |
 | USU-07 | RN25 | Nombre de usuario que ya existe, aunque cambien las mayúsculas | 409 |
 | USU-08 | RN25 | Darle un usuario con el perfil Administrativo: la respuesta no incluye la clave | 201 |
 | USU-09 | RN25 | Un empleado tiene un solo usuario | 409 |
-| USU-10 | RN25 | La empleada inicia sesión con su usuario | 200 |
+| USU-10 | RN29 | La empleada inicia sesión con la clave que le puso el administrador: tiene que cambiarla | 200 |
 | USU-11 | RN25 | Registra una reserva: queda anotado que la registró ella | 201 |
 | USU-12 | RN12 | Su perfil no tiene el permiso para cambiar precios | 403 |
 | USU-13 | RN19 | Se le agrega ese permiso al perfil Administrativo | 200 |
@@ -315,6 +322,118 @@ pruebas hay que recrear la base, como siempre.
 | USU-26 | RN25 | Cambiar la propia clave, con la clave actual equivocada | 422 |
 | USU-27 | RN25 | Cambiar la propia clave | 204 |
 | USU-28 | RN25 | Con la clave nueva, el administrativo vuelve a entrar | 200 |
+| USU-29 | RN29 | Hasta que la cambie no puede hacer otra cosa: el administrador la conoce | 403 |
+| USU-30 | RN29 | La cambia por una que sabe solo ella | 204 |
+| USU-31 | RN29 | Ahora sí puede usar el sistema, con el mismo token | 200 |
+
+### Validación de números y caracteres (01/12/2026)
+
+Corrección de la cátedra (RNF09): un dato que es un número no acepta texto, y uno de texto no acepta
+caracteres que no van. Cada caso manda un dato mal escrito y espera un 400 con el mensaje en el campo
+que corresponde, salvo VAL-09, que prueba que un nombre con tildes y apóstrofo sí se acepta.
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| VAL-01 | RNF09 | Teléfono con letras: el teléfono lleva solo números | 400 |
+| VAL-02 | RNF09 | Teléfono con guiones o espacios: también se rechaza | 400 |
+| VAL-03 | RNF09 | DNI con una letra | 400 |
+| VAL-04 | RNF09 | Nombre con números | 400 |
+| VAL-05 | RNF09 | Apellido con símbolos | 400 |
+| VAL-06 | RNF09 | Email sin arroba | 400 |
+| VAL-07 | RNF09 | Número de puerta con letras (cuatrocientos) | 400 |
+| VAL-08 | RNF09 | Código postal con letras de más | 400 |
+| VAL-09 | RNF09 | Con tildes, apóstrofo y espacios de más: se acepta y se guarda prolijo | 201 |
+| VAL-10 | RNF09 | Cantidad de invitados escrita con letras: tiene que ser un número | 400 |
+| VAL-11 | RNF09 | Un monto con letras en un pago | 400 |
+| VAL-12 | RNF09 | Un monto con tres decimales | 400 |
+| VAL-13 | RNF09 | Número de ticket con letras | 400 |
+| VAL-14 | RNF09 | Capacidad de un espacio escrita con letras | 400 |
+| VAL-15 | RNF09 | Teléfono de un empleado con letras | 400 |
+
+### Armado y decoración (01/12/2026)
+
+El armado se elige de dos listas, mesas (hasta 50, C20) y sillas por mesa (hasta 12, RN28), y la
+decoración es un sí o no con su hora de ingreso (RN17).
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| ARM-01 | RN28 | Reserva con el armado elegido de las listas (12 mesas de 10 sillas) y decoración desde la mañana | 201 |
+| ARM-02 | RN28 | Trece sillas por mesa: cada mesa lleva como mucho 12 | 400 |
+| ARM-03 | RN28 | Las mesas sin decir cuántas sillas llevan | 400 |
+| ARM-04 | C20 | Más de 50 mesas | 400 |
+| ARM-05 | RN17 | Dice que ingresan a decorar, pero sin decir cuándo | 400 |
+| ARM-06 | RN17 | Una hora para decorar, pero dice que no decoran | 400 |
+| ARM-07 | RN17 | Modificar: ya no decoran y cambian el armado a 15 mesas de 8 | 200 |
+
+### Historial de cambios (01/12/2026)
+
+Cada alta, cambio y baja queda anotada sola, con quién la hizo, cuándo, los valores de antes y de
+después y el motivo (RN31).
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| HIS-01 | RN31 | La reserva de los datos iniciales: su alta, su espacio, el pago con sus dos medios y la confirmación | 200 |
+| HIS-02 | RN31 | Una reserva nueva: el alta, cada modificación y cada pago, con quién los hizo | 200 |
+| HIS-03 | RN31 | El armado que cambió queda con el valor de antes y el de después | 200 |
+| HIS-04 | RN31 | Cancelar con un motivo: queda en el historial quién la canceló y por qué | 200 |
+| HIS-05 | RN31 | La cancelación figura con el usuario, el estado de antes y el motivo | 200 |
+| HIS-06 | RN31 | El historial de un cliente: el alta y los cambios de sus datos y de su domicilio | 200 |
+| HIS-07 | RN31 | La búsqueda en todo el sistema: los cambios de precio, con quién los hizo | 200 |
+| HIS-08 | RN31 | La búsqueda en todo el sistema pide el permiso HISTORIAL_CONSULTAR | 403 |
+| HIS-09 | RN31 | El historial de una reserva lo ve cualquiera que haya iniciado sesión | 200 |
+| HIS-10 | RN31 | No hay forma de borrar el historial desde la API (y la base tampoco lo deja) | 405 |
+
+### Vueltas cerradas (01/12/2026)
+
+Cada caso es una forma de «encontrarle la vuelta» al sistema que se probó y quedó cerrada: un evento
+oficial sin permiso (RN33), un ticket usado dos veces o un pago borrado (RN32), horas de cancha que no
+se pagan (RN34) y una reserva ya jugada que se pasa a otra fecha (RN35).
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| FRA-01 | RN33 | El administrativo no puede anotar un evento oficial, que no se cobra | 403 |
+| FRA-02 | RN32 | Un ticket ya usado no se puede usar en otro pago | 409 |
+| FRA-03 | RN32 | No hay forma de borrar un pago desde la API (y la base tampoco lo deja) | 405 |
+| FRA-04 | RN34 | Una hora de cancha de básquet para Juan ($40.000) | 201 |
+| FRA-05 | RN34 | La paga entera | 201 |
+| FRA-06 | RN34 | Pagada del todo, la pasan a tres horas: las dos de más se cobran y aparece el saldo | 200 |
+| FRA-07 | RN21 | Si la vuelven a una hora, el precio no baja de lo pagado (no se devuelve: C10) | 200 |
+| FRA-08 | RN35 | Una cancha que empieza en unos segundos | 201 |
+| FRA-09 | RN35 | Ya empezó: no se puede pasar a otra fecha (si no, se usaría dos veces lo que se pagó una) | 409 |
+
+### Recuperación de la clave y bloqueo (01/12/2026)
+
+Los casos REC leen el código del correo que deja la API en `src/AtepReservas.Api/correos-de-prueba`,
+porque en la PC de desarrollo no hay servidor de correo. Si la API corre en otra carpeta, se le pasa al
+programa como segundo argumento, o en la variable `ATEP_CORREOS`.
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| REC-01 | RN29 | Un empleado nuevo, con email | 201 |
+| REC-02 | RN29 | Con un usuario y una clave inicial | 201 |
+| REC-03 | RN29 | Pedir un código para un usuario que no existe: la misma respuesta que si existiera | 202 |
+| REC-04 | RN29 | Pedir un código para ttorres: la misma respuesta, y el código le llega por email | 202 |
+| REC-05 | RN29 | El correo es para el email del empleado y trae un código de 6 números | El correo, en la carpeta de prueba |
+| REC-06 | RN29 | Con un código equivocado no se cambia la clave | 422 |
+| REC-07 | RN29 | Con el código bien, pone una clave nueva | 204 |
+| REC-08 | RN29 | El mismo código no sirve dos veces | 422 |
+| REC-09 | RN29 | Entra con la clave nueva, que sabe solo él: no le pide cambiarla | 200 |
+| REC-10 | RN29 | Pedir un código para admin | 202 |
+| REC-11 | RN29 | Pedir otro enseguida: la misma respuesta, no un error | 202 |
+| REC-12 | RN29 | El primer código quedó anulado por el segundo | 422 |
+
+| Caso | Verifica | Qué se prueba | Respuesta esperada |
+| --- | --- | --- | --- |
+| BLO-01 | RN30 | Clave incorrecta, intento 1 de 5 | 401 |
+| BLO-02 | RN30 | Clave incorrecta, intento 2 de 5 | 401 |
+| BLO-03 | RN30 | Clave incorrecta, intento 3 de 5 | 401 |
+| BLO-04 | RN30 | Clave incorrecta, intento 4 de 5 | 401 |
+| BLO-05 | RN30 | Quinta clave incorrecta seguida: el usuario queda bloqueado | 401 |
+| BLO-06 | RN30 | Bloqueado, ni siquiera entra con la clave correcta | 401 |
+| BLO-07 | RN31 | El bloqueo queda en el historial, como algo que hizo el sistema | 200 |
+| BLO-08 | RN29 | El administrador le pone una clave temporal: se levanta el bloqueo | 204 |
+| BLO-09 | RN29 | Entra con la clave temporal, pero el sistema le pide cambiarla | 200 |
+| BLO-10 | RN29 | Nadie se blanquea la clave a sí mismo: la propia se cambia sabiendo la actual | 422 |
 
 ## Pruebas manuales
 
@@ -348,8 +467,8 @@ Con la base recién creada, corré el script desde Workbench o desde la consola:
 mysql -u root -p --table -e "source tests/restricciones.sql"
 ```
 
-Muestra una tabla con los 34 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
-`34 de 34 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
+Muestra una tabla con los 57 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
+`57 de 57 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
 verse mal; en Workbench se ven bien.
 
 Los códigos van de R01 a R38 con saltos: R06, R07, R08 y R19 probaban los perfiles, permisos y usuarios
@@ -357,7 +476,11 @@ del DER v4, que se quitaron con el DER v5. Los códigos no se reutilizan, así q
 volvieron con el DER v7 sus pruebas tomaron códigos nuevos: R25 a R33, junto con las del historial de
 tarifas. R21 a R24 prueban lo que sumó el DER v6: los turnos fijos y las reservas sin cargo (desde la v8,
 R24 prueba un evento oficial con monto). R34 a R38 prueban lo que sumó el DER v8: la seña mínima de
-cada espacio y los eventos oficiales del gremio.
+cada espacio y los eventos oficiales del gremio. R39 a R61 prueban lo que sumó el DER v9 con las
+correcciones de la cátedra: el domicilio con su enumerado, los números y los caracteres de cada campo,
+el armado, la decoración, el ticket, que un pago y el historial no se pueden cambiar ni borrar
+(triggers), el código de recuperación y los clientes dados de baja. R01 a R05 se reescribieron, porque
+en la v9 el domicilio apunta a su dueño y no al revés.
 
 El script no deja nada guardado, pero después hay que recrear la base: los intentos fallidos hacen
 avanzar los id automáticos.
@@ -374,13 +497,20 @@ Con la base recién creada, la API corriendo y las pantallas levantadas (`fronte
 | 4 | En el detalle, registrar un pago de $30.000 en efectivo y otro medio, transferencia, por $20.000. | Un solo pago con dos medios. La reserva queda «Confirmada». |
 | 5 | Otra nueva reserva para Juan Pérez, del Quincho 1, en el mismo horario. | La API la rechaza (RN01) y ofrece el Quincho 2. Al usarlo, se registra. |
 | 6 | Agenda: el día de mañana. | Las dos reservas en sus filas; la del paso 5, con borde punteado. |
-| 7 | Tarifas: cambiar la del Quincho 2 para no afiliados y abrir el historial. | El precio nuevo desde hoy y el anterior hasta ayer. La reserva del paso 5, que no tiene pagos, pasa al precio nuevo. |
+| 7 | Tarifas: cambiar la del Quincho 2 para no afiliados, con un motivo, y abrir el historial. | Pide confirmación. El precio nuevo vale desde ahora y el anterior, hasta el momento del cambio, los dos con la hora. La reserva del paso 5, que no tiene pagos, pasa al precio nuevo. |
 | 8 | Cancelar la reserva del paso 5. | Queda «Cancelada» y el horario vuelve a estar libre en Disponibilidad. |
 | 8 bis | Cancelar la reserva del paso 3, que ya tiene pagos. | Avisa que lo pagado no se devuelve y ofrece «Pasar a otra fecha». Al pasarla a la semana que viene, sigue «Confirmada» y con sus pagos (RN09). |
 | 8 ter | Nueva reserva: marcar «Evento oficial del gremio», el salón, y de nombre «Asamblea de delegados». | No pide cliente y el total es $0. Se registra «Confirmada» y la agenda la muestra como evento oficial (RN24). |
 | 8 quater | Espacios: modificar el Quincho 1. | Pide la seña mínima; si se cambia el tipo a Cancha, el campo desaparece (RN15, RN20). |
-| 9 | Salir y entrar con `administrativo` / `Atep.2026`. | El menú no tiene Usuarios, y en Tarifas no aparece Cambiar. |
+| 9 | Salir y entrar con `administrativo` / `Atep.2026`. | El menú no tiene Usuarios ni Historial de cambios, en Tarifas no aparece Cambiar y la nueva reserva no ofrece «Evento oficial del gremio» (RN33). |
 | 10 | Con la ventana angosta, como en un celular. | El menú se abre con el botón «Menú» y las tablas se pueden deslizar. |
+| 11 | Clientes, «Cliente nuevo»: escribir letras en el DNI y en el teléfono, y números en el nombre. | No entran, y aparece un aviso que dice qué se acepta. Al registrar con campos vacíos, cada uno dice qué falta (RNF09). |
+| 12 | Registrar el cliente bien, abrirlo y ver «Historial de cambios». Después, darlo de baja. | El alta y el domicilio, con quién los cargó. La baja pide confirmación; dado de baja, ya no aparece entre los activos (RN11, RN31). |
+| 13 | En el detalle de una reserva, registrar un pago con un ticket, y otro pago con el mismo ticket. | Cada pago pide confirmación. El segundo da error: un ticket no se usa dos veces (RN32). Abajo, el historial muestra el pago y quién lo registró. |
+| 14 | Historial de cambios (como `admin`): filtrar por «El sistema». | Solo lo que hizo el sistema solo: vencimientos, bloqueos, renovaciones (RN31). |
+| 15 | Salir, «¿Te olvidaste la clave?», usuario `administrativo`. Abrir el correo en `src/AtepReservas.Api/correos-de-prueba` y poner el código y una clave nueva. | Vuelve al inicio de sesión con el usuario escrito, y entra con la clave nueva (RN29). |
+| 16 | Entrar 5 veces con una clave equivocada. | A la quinta, avisa que el usuario quedó bloqueado 15 minutos (RN30). |
+| 17 | Como `admin`, en Usuarios, poner una clave temporal al usuario bloqueado, y entrar con ella. | Pide confirmación. Al entrar, solo muestra «Mi cuenta», sin menú, hasta cambiar la clave (RN29). |
 
 ## Registro de corridas
 
@@ -389,4 +519,5 @@ Anotá cada corrida completa, sobre todo antes de una entrega.
 | Fecha | Quién | Automáticas | MAN-01 | MAN-02 | MAN-03 | Observaciones |
 | --- | --- | --- | --- | --- | --- | --- |
 | 29/11/2026 | Claude, con Matías | 169 de 169 | OK | 34 de 34 | OK | Primera corrida con los paquetes de NuGet de verdad (antes se compilaba contra declaraciones de prueba). MAN-01 con `curl` y la consola de MySQL: la reserva pasó a `Vencida` y el pago de la seña dio 409 `ESTADO`. MAN-03, pasos 1 a 10 y 8 bis a 8 quater, con un navegador automático contra la API real. |
-|  |  | de 169 |  | de 34 |  |  |
+| 04/12/2026 | Claude, con Matías | 242 de 242 | OK | 57 de 57 | OK | Correcciones de la cátedra del 01/12/2026. MAN-03, pasos 1 a 17, con dos recorridos de un navegador automático contra la API real (60 controles: validación de cada campo, confirmaciones, avisos, historial, recuperación de la clave, bloqueo y clave temporal). Los pedidos del `.http` (0 a 69) dieron todos el código que dicen. |
+|  |  | de 242 |  | de 57 |  |  |

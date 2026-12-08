@@ -1,4 +1,5 @@
 using System.Data;
+using AtepReservas.Api.Auditoria;
 using AtepReservas.Api.Data;
 using AtepReservas.Api.DTOs;
 using AtepReservas.Api.Errors;
@@ -22,12 +23,15 @@ public class TurnoFijoService
     private readonly AtepDbContext _db;
     private readonly ReglasOptions _reglas;
     private readonly UsuarioActual _usuario;
+    private readonly RegistroDeCambios _registro;
 
-    public TurnoFijoService(AtepDbContext db, IOptions<ReglasOptions> reglas, UsuarioActual usuario)
+    public TurnoFijoService(AtepDbContext db, IOptions<ReglasOptions> reglas, UsuarioActual usuario,
+        RegistroDeCambios registro)
     {
         _db = db;
         _reglas = reglas.Value;
         _usuario = usuario;
+        _registro = registro;
     }
 
     // ================================================================== consultas
@@ -88,6 +92,11 @@ public class TurnoFijoService
 
         var cliente = await _db.Clientes.FindAsync(dto.IdCliente)
             ?? throw new NoEncontradoException($"No existe el cliente {dto.IdCliente}.");
+        // RN11: a un cliente dado de baja no se le registran turnos fijos (la base también lo impide).
+        if (!cliente.Activo)
+            throw new ReglaNegocioException("RN11",
+                $"{cliente.Nombre} {cliente.Apellido} está dado de baja: primero hay que volver a darlo de alta.",
+                StatusCodes.Status422UnprocessableEntity);
         var espacio = await _db.Espacios.FindAsync(dto.IdEspacio)
             ?? throw new NoEncontradoException($"No existe el espacio {dto.IdEspacio}.");
         if (espacio.Tipo != TipoEspacio.Cancha)
@@ -166,7 +175,8 @@ public class TurnoFijoService
         foreach (var reserva in semanasQueVienen)
             reserva.Estado = EstadoReserva.Cancelada;
 
-        await _db.SaveChangesAsync();
+        using (_registro.ConMotivo($"Baja del turno fijo {id}: dejan de venir"))
+            await _db.SaveChangesAsync();
         await transaccion.CommitAsync();
 
         return await ObtenerAsync(id);
@@ -234,7 +244,9 @@ public class TurnoFijoService
             _db.Reservas.Add(reserva);
         }
 
-        await _db.SaveChangesAsync();
+        // RN31: las semanas que se agregan solas quedan en el historial como cosa del sistema.
+        using (_registro.ComoSistema($"Renovación automática del turno fijo {idTurnoFijo}"))
+            await _db.SaveChangesAsync();
         await transaccion.CommitAsync();
     }
 

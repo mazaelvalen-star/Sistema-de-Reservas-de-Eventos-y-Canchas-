@@ -17,10 +17,12 @@ public static class Permisos
     public const string EspaciosGestionar = "ESPACIOS_GESTIONAR";
     public const string MediosPagoGestionar = "MEDIOS_PAGO_GESTIONAR";
     public const string UsuariosGestionar = "USUARIOS_GESTIONAR";      // empleados, usuarios y perfiles
+    public const string EventosOficiales = "EVENTOS_OFICIALES";        // RN33: reservas sin cargo del gremio
+    public const string HistorialConsultar = "HISTORIAL_CONSULTAR";    // RN31: el historial de todo el sistema
 
     public static readonly string[] Todos =
     {
         ClientesGestionar, ReservasGestionar, PagosRegistrar, TarifasGestionar,
-        EspaciosGestionar, MediosPagoGestionar, UsuariosGestionar,
+        EspaciosGestionar, MediosPagoGestionar, UsuariosGestionar, EventosOficiales, HistorialConsultar,
     };
 }
