@@ -27,8 +27,13 @@ El diagrama entidad-relación es la versión 9, del 01/12/2026, con las correcci
 - [der-v9.png](der-v9.png): pata de gallo, con las tablas y columnas tal como quedan en MySQL. Lo
   agregado o cambiado en la v9 lleva la marca `v9`. [der-v9.svg](der-v9.svg) es el mismo dibujo en
   vectores.
-- [der-chen-v8.png](der-chen-v8.png): el conceptual de la v8, como se hace en clase, con entidades
-  (rectángulos), relaciones (rombos), atributos (óvalos) y la cardinalidad (mín, máx) de cada lado. Se
-  edita en draw.io con [der-chen-v8.drawio](der-chen-v8.drawio). Todavía no tiene los cambios de la
-  v9, que están en [modelo-relacional.md](modelo-relacional.md#qué-cambió-respecto-de-la-v8).
+- [der-chen-v9.png](der-chen-v9.png): el conceptual de la v9, como se hace en clase, con entidades
+  (rectángulos), relaciones (rombos), atributos (óvalos) y la cardinalidad (mín, máx) de cada lado. Lo
+  agregado en la v9 lleva la marca `v9`. Se edita en draw.io con [der-chen-v9.drawio](der-chen-v9.drawio).
+- [der-chen-v8.png](der-chen-v8.png) y [der-chen-v8.drawio](der-chen-v8.drawio): el conceptual de la v8,
+  para comparar.
 - [der-v8.png](der-v8.png): el de pata de gallo de la v8, para comparar.
+
+Las imágenes de los documentos de la entrega están en [manual](manual) (las capturas del Manual de
+usuario, con el número de figura en el nombre) y en [carpeta](carpeta) (la arquitectura y el
+diagrama de Gantt de la Carpeta del TFI).

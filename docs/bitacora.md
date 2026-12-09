@@ -357,3 +357,28 @@ evento, cobrarlo y volver a subirlo sin que quede registrado.
 - Configurar el servidor de correo del complejo para la recuperación de la clave (`Correo` en
   `appsettings.json` y la clave con `dotnet user-secrets`).
 - Unir las ramas del TP2, TP3, TP4 y TP5.
+
+## Documentos de la versión corregida · 08/12/2026
+
+**Objetivo.** Llevar las correcciones del 01/12/2026 a los documentos de la entrega: la Carpeta del TFI,
+el Anexo, el Manual de usuario y el Relevamiento.
+
+**Hecho** (Matías Amarilla)
+
+- DER conceptual v9, en notación de Chen: los atributos nuevos de CLIENTE, EMPLEADO, USUARIO, RESERVA y
+  DOMICILIO, y RECUPERACION_CLAVE e HISTORIAL_CAMBIO con sus relaciones. Lo nuevo lleva la marca `v9`,
+  como en el de pata de gallo ([der-chen-v9.png](der-chen-v9.png) y
+  [der-chen-v9.drawio](der-chen-v9.drawio)).
+- Manual de usuario 1.1: cómo avisa el sistema, recuperar la clave, la clave temporal y el bloqueo, el
+  historial de cambios, la baja de clientes, el armado y la decoración, con 32 capturas nuevas en
+  [manual](manual).
+- Carpeta del TFI: la arquitectura con el historial y el correo, y el diagrama de Gantt hasta el
+  08/12/2026, en [carpeta](carpeta).
+- El mensaje de usuario bloqueado nombraba el enlace como «¿Olvidaste tu clave?»; ahora dice «¿Te
+  olvidaste la clave?», igual que la pantalla de inicio de sesión.
+
+**Quedó pendiente**
+
+- Preguntarle al complejo C20 y RN32 a RN35.
+- Configurar el servidor de correo del complejo para la recuperación de la clave.
+- Unir las ramas del TP2, TP3, TP4 y TP5.
