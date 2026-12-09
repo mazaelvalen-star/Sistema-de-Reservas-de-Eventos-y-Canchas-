@@ -12,8 +12,14 @@ Cómo leer las tablas:
   siguen sin confirmar están en [supuestos.md](supuestos.md).
 
 Todas las claves primarias son números que MySQL asigna automáticamente (`AUTO_INCREMENT`), y los importes son
-`DECIMAL(12,2)`, que guarda los centavos sin errores de redondeo. Lo que es sí o no se guarda como `BOOLEAN`
-(en MySQL, TRUE o FALSE).
+`DECIMAL(12,2)`, que guarda los centavos sin errores de redondeo. Lo que es sí o no se declara `BOOLEAN`.
+
+**Los sí/no (09/12/2026).** MySQL no tiene un tipo booleano propio: `BOOLEAN` es otro nombre de `TINYINT(1)`,
+y por eso Workbench y `DESCRIBE` muestran `tinyint(1)` en estas columnas. Por dentro es un número que va de
+-128 a 127, así que sin otro control la base aceptaría, por ejemplo, un cliente con `activo` = 2. Por eso cada
+sí/no lleva una restricción `CHECK` que solo deja 0 (FALSE) o 1 (TRUE). Se llaman `ck_<tabla>_<columna>_bool`.
+Los `TINYINT UNSIGNED` que quedan (`intentos_fallidos`, `intentos`, `cantidad_mesas` y `sillas_por_mesa`) no
+son sí/no: son cantidades.
 
 **Validación de números y caracteres (RNF09, 01/12/2026).** Los datos que son solo números (DNI, teléfono,
 número de ticket) y los que son solo letras (nombre y apellido) se controlan en tres lugares: la pantalla no
@@ -41,6 +47,7 @@ Además:
 - `ck_espacio_capacidad`: la capacidad es mayor a cero.
 - `ck_espacio_senia`: las canchas no tienen seña mínima, y los demás espacios la tienen y es mayor a cero (RN15, RN20).
 - `ck_espacio_tipo`: el tipo es Salon, Quincho, Cantina o Cancha.
+- `ck_espacio_habilitado_bool`: `habilitado` solo vale 0 o 1.
 
 ## tarifa
 
@@ -62,7 +69,7 @@ también queda en el historial de cada reserva.
 | `monto` | DECIMAL(12,2) | Sí | — | Precio del espacio para esa condición, en pesos: por evento, o por hora en las canchas (RN07). |
 | `fecha_desde` | DATETIME(3) | Sí | UQ compuesta | Desde qué momento vale el precio: fecha y hora, con milésimas de segundo. |
 | `fecha_hasta` | DATETIME(3) | No | — | Hasta qué momento valió: el mismo instante en que empezó el precio siguiente. Vacío = es el precio vigente. |
-| `vigente` | TINYINT | — | UQ compuesta | Columna calculada por MySQL: 1 si `fecha_hasta` está vacía, NULL si no. No se carga: existe para el UNIQUE de abajo. |
+| `vigente` | BOOLEAN | — | UQ compuesta | Columna calculada por MySQL: TRUE si `fecha_hasta` está vacía, NULL si no. No se carga: existe para el UNIQUE de abajo. |
 
 Además:
 
@@ -102,6 +109,7 @@ Además:
   espacios, apóstrofo, punto o guion.
 - `ck_cliente_email`: si hay email, tiene la forma `algo@algo.algo`.
 - `ck_cliente_nro_afiliado`: el número de afiliado tiene letras y números, separados como mucho por / o -.
+- `ck_cliente_es_afiliado_bool` y `ck_cliente_activo_bool`: `es_afiliado` y `activo` solo valen 0 o 1.
 - Los triggers `trg_reserva_cliente_activo` y `trg_turno_fijo_cliente_activo` no dejan registrar una reserva
   ni un turno fijo a nombre de un cliente dado de baja (RN11). Ver [Triggers](#triggers).
 
@@ -167,6 +175,7 @@ Además:
 - `ck_reserva_invitados`: si se informan invitados, son más de cero.
 - `ck_reserva_monto`: el monto no es negativo.
 - `ck_reserva_evento_oficial`: un evento oficial no tiene cliente, tiene monto 0 y lleva el nombre de la actividad; cualquier otra reserva tiene cliente (RN24).
+- `ck_reserva_lleva_decoracion_bool` y `ck_reserva_evento_oficial_bool`: `lleva_decoracion` y `evento_oficial` solo valen 0 o 1.
 - `uq_reserva_turno_semana`: un turno fijo tiene una sola reserva por semana (id_turno_fijo y fecha_hora_inicio no se repiten).
 - `trg_reserva_cliente_activo`: no se registra una reserva a nombre de un cliente dado de baja (RN11).
 - Cada alta y cada cambio (de horario, de precio, de estado, de espacios, de pagos) queda en `historial_cambio`
@@ -258,6 +267,10 @@ Los medios de pago que acepta el complejo.
 | `nombre` | VARCHAR(40) | Sí | UQ | Efectivo, Transferencia... No se repite. |
 | `activo` | BOOLEAN | Sí | — | FALSE = dado de baja: no se acepta en pagos nuevos. Por defecto, TRUE. |
 
+Además:
+
+- `ck_tipo_pago_activo_bool`: `activo` solo vale 0 o 1.
+
 ## empleado
 
 Las personas que trabajan en el complejo. Un empleado que usa el sistema tiene su usuario (RN25). No se borra:
@@ -279,6 +292,7 @@ Además:
 
 - `ck_empleado_dni`: el DNI tiene 7 u 8 dígitos, sin puntos.
 - `ck_empleado_telefono`, `ck_empleado_nombre` y `ck_empleado_email`: las mismas reglas que en `cliente`.
+- `ck_empleado_activo_bool`: `activo` solo vale 0 o 1.
 
 ## usuario
 
@@ -302,6 +316,7 @@ puede hacer (RN19). No se borra: se da de baja (RN26).
 Además:
 
 - `ck_usuario_nombre`: el nombre de usuario tiene de 3 a 50 letras sin tilde, números, punto, guion o guion bajo.
+- `ck_usuario_activo_bool` y `ck_usuario_debe_cambiar_clave_bool`: `activo` y `debe_cambiar_clave` solo valen 0 o 1.
 
 ## perfil
 
@@ -384,6 +399,7 @@ Además:
 
 - `ck_recuperacion_vence`: vence después de pedirse.
 - `ck_recuperacion_intentos`: no pasa de 5 intentos.
+- `ck_recuperacion_usado_bool`: `usado` solo vale 0 o 1.
 - La API no deja pedir más de 3 códigos por hora para el mismo usuario, y responde lo mismo exista o no el
   usuario, para que nadie pueda averiguar qué usuarios hay.
 

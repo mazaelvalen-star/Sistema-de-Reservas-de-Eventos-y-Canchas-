@@ -382,3 +382,32 @@ el Anexo, el Manual de usuario y el Relevamiento.
 - Preguntarle al complejo C20 y RN32 a RN35.
 - Configurar el servidor de correo del complejo para la recuperación de la clave.
 - Unir las ramas del TP2, TP3, TP4 y TP5.
+
+## Los sí/no, booleanos de verdad · 09/12/2026
+
+**Objetivo.** Que lo booleano sea booleano también en la base, como pidió la cátedra el 01/12/2026.
+
+**Lo que se encontró**
+
+- Las 10 columnas de sí/no ya estaban declaradas `BOOLEAN`, pero Workbench muestra `tinyint(1)`: MySQL
+  no tiene un tipo booleano propio, y `BOOLEAN` es otro nombre de `TINYINT(1)`.
+- Por eso la base aceptaba cualquier número de -128 a 127 en un sí/no: un cliente con `activo` = 7 se
+  guardaba sin error. Solo `lleva_decoracion` y `evento_oficial` estaban cubiertas, de rebote, por las
+  reglas de RN17 y RN24.
+- `tarifa.vigente`, la columna calculada, era el único sí/no que seguía escrito como `TINYINT`.
+
+**Hecho** (Matías Amarilla)
+
+- Cada sí/no lleva un `CHECK` que solo deja 0 (FALSE) o 1 (TRUE), con nombre `ck_<tabla>_<columna>_bool`.
+- `tarifa.vigente` pasó a `BOOLEAN`: vale TRUE o NULL, y el `UNIQUE` de la tarifa vigente sigue igual.
+- Pruebas: R62 a R71 en `tests/restricciones.sql`, 67 de 67. Con el esquema anterior, 8 de los 10
+  casos nuevos daban «FALLA: la base lo aceptó».
+- Diccionario de datos actualizado.
+
+**Decisiones**
+
+- Se quedó `BOOLEAN` con `CHECK`, y no `BIT(1)`: con `BIT(1)` Workbench mostraría `bit(1)`, pero habría
+  que cambiar cómo la API lee cada sí/no y en la consola los valores se ven como `0x01`. Con el `CHECK`, la
+  API no cambia y la base solo acepta verdadero o falso.
+- `intentos_fallidos`, `intentos`, `cantidad_mesas` y `sillas_por_mesa` siguen `TINYINT UNSIGNED`:
+  son cantidades, no sí/no.

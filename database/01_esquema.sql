@@ -21,6 +21,9 @@
 --      siquiera dos en el mismo día.
 --    · Un pago registrado no se puede modificar ni borrar, ni el número de
 --      ticket se puede repetir.
+--  09/12/2026: cada sí/no (BOOLEAN) lleva un CHECK que solo deja 0 o 1.
+--  MySQL guarda BOOLEAN como un número, y sin el CHECK aceptaba un 7.
+--  tarifa.vigente, el único sí/no que seguía como TINYINT, pasó a BOOLEAN.
 --  La v8 sumó la seña mínima de cada ESPACIO (RN15) y los eventos oficiales
 --  del gremio (RN24). La v7 volvió a poner el acceso al sistema (RN25).
 --  Las marcas SUPUESTO S4, S6 y S8 son los supuestos del DER que falta
@@ -48,6 +51,11 @@ USE atep_reservas;
 --                                                    punto y guion; empieza con una letra.
 -- Son las mismas que valida la API (DTOs/Validaciones.cs): la base es la última barrera.
 
+-- Los sí/no se declaran BOOLEAN. MySQL no tiene un tipo booleano propio: BOOLEAN es otro nombre de
+-- TINYINT(1), y por eso Workbench y DESCRIBE muestran tinyint(1). Por dentro es un número que va de
+-- -128 a 127, así que cada sí/no lleva un CHECK que solo deja 0 (FALSE) o 1 (TRUE). Los CHECK
+-- terminan en _bool. Los TINYINT UNSIGNED que quedan (intentos, mesas, sillas) son cantidades.
+
 -- ---------------------------------------------------------------------
 --  Personas: EMPLEADO, CLIENTE y su DOMICILIO
 --  Los clientes no usan el sistema: los carga la administración.
@@ -70,7 +78,8 @@ CREATE TABLE empleado (
   CONSTRAINT ck_empleado_telefono   CHECK (telefono IS NULL OR telefono REGEXP '^[0-9]{7,15}$'),
   CONSTRAINT ck_empleado_nombre     CHECK (nombre REGEXP '^[[:alpha:]][[:alpha:] ''.-]*$'
                                        AND apellido REGEXP '^[[:alpha:]][[:alpha:] ''.-]*$'),
-  CONSTRAINT ck_empleado_email      CHECK (email IS NULL OR email REGEXP '^[^@ ]+@[^@ ]+[.][^@ ]+$')
+  CONSTRAINT ck_empleado_email      CHECK (email IS NULL OR email REGEXP '^[^@ ]+@[^@ ]+[.][^@ ]+$'),
+  CONSTRAINT ck_empleado_activo_bool CHECK (activo IN (0, 1))
 );
 
 -- ---------------------------------------------------------------------
@@ -129,7 +138,9 @@ CREATE TABLE usuario (
   CONSTRAINT fk_usuario_empleado  FOREIGN KEY (id_empleado) REFERENCES empleado (id_empleado),
   -- Sin ON DELETE: MySQL usa RESTRICT y no deja borrar un perfil que tiene usuarios.
   CONSTRAINT fk_usuario_perfil    FOREIGN KEY (id_perfil) REFERENCES perfil (id_perfil),
-  CONSTRAINT ck_usuario_nombre    CHECK (nombre_usuario REGEXP '^[A-Za-z0-9._-]{3,50}$')
+  CONSTRAINT ck_usuario_nombre    CHECK (nombre_usuario REGEXP '^[A-Za-z0-9._-]{3,50}$'),
+  CONSTRAINT ck_usuario_activo_bool              CHECK (activo IN (0, 1)),
+  CONSTRAINT ck_usuario_debe_cambiar_clave_bool  CHECK (debe_cambiar_clave IN (0, 1))
 );
 
 -- Los clientes no se borran: se dan de baja (activo = FALSE) y conservan su historial (RN11).
@@ -156,7 +167,9 @@ CREATE TABLE cliente (
   CONSTRAINT ck_cliente_email      CHECK (email IS NULL OR email REGEXP '^[^@ ]+@[^@ ]+[.][^@ ]+$'),
   CONSTRAINT ck_cliente_nro_afiliado CHECK (nro_afiliado IS NULL OR nro_afiliado REGEXP '^[A-Za-z0-9]+([/-][A-Za-z0-9]+)*$'),
   -- RN08: la tarifa de afiliado exige registrar el número de afiliado.
-  CONSTRAINT ck_cliente_afiliado   CHECK (es_afiliado = FALSE OR nro_afiliado IS NOT NULL)
+  CONSTRAINT ck_cliente_afiliado   CHECK (es_afiliado = FALSE OR nro_afiliado IS NOT NULL),
+  CONSTRAINT ck_cliente_es_afiliado_bool  CHECK (es_afiliado IN (0, 1)),
+  CONSTRAINT ck_cliente_activo_bool       CHECK (activo IN (0, 1))
 );
 
 -- El domicilio dice de quién es: un campo enumerado (Cliente o Empleado) y el id de esa persona,
@@ -206,7 +219,8 @@ CREATE TABLE espacio (
   -- que no tienen; los demás espacios la tienen siempre (RN06: no se reserva sin seña).
   -- El IS NOT NULL hace falta: un CHECK que da NULL (desconocido) no rechaza la fila.
   CONSTRAINT ck_espacio_senia      CHECK ((tipo = 'Cancha' AND senia_minima IS NULL)
-                                       OR (tipo <> 'Cancha' AND senia_minima IS NOT NULL AND senia_minima > 0))
+                                       OR (tipo <> 'Cancha' AND senia_minima IS NOT NULL AND senia_minima > 0)),
+  CONSTRAINT ck_espacio_habilitado_bool  CHECK (habilitado IN (0, 1))
 );
 
 -- S3 (confirmado): hay un precio por espacio y condición, que no cambia por día ni por
@@ -225,10 +239,11 @@ CREATE TABLE tarifa (
   monto                DECIMAL(12,2)  NOT NULL,   -- DECIMAL y no FLOAT: con plata no se redondea
   fecha_desde          DATETIME(3)    NOT NULL,   -- desde cuándo vale
   fecha_hasta          DATETIME(3)    NULL,       -- hasta cuándo valió; NULL = vigente
-  -- Columna calculada por MySQL: 1 si la tarifa está vigente y NULL si no. Junto con el
+  -- Columna calculada por MySQL: TRUE si la tarifa está vigente y NULL si no. Junto con el
   -- UNIQUE de abajo, cada espacio y condición tiene a lo sumo una tarifa vigente
-  -- (las filas con NULL no chocan entre sí). La API no la usa.
-  vigente              TINYINT        AS (CASE WHEN fecha_hasta IS NULL THEN 1 END) VIRTUAL,
+  -- (las filas con NULL no chocan entre sí). No lleva CHECK: MySQL la calcula y solo puede
+  -- valer TRUE o NULL. La API no la usa.
+  vigente              BOOLEAN        AS (CASE WHEN fecha_hasta IS NULL THEN TRUE END) VIRTUAL,
   CONSTRAINT pk_tarifa             PRIMARY KEY (id_tarifa),
   CONSTRAINT uq_tarifa_vigente     UNIQUE (id_espacio, condicion, vigente),
   CONSTRAINT uq_tarifa_desde       UNIQUE (id_espacio, condicion, fecha_desde),
@@ -244,7 +259,8 @@ CREATE TABLE tipo_pago (
   nombre        VARCHAR(40)  NOT NULL,
   activo        BOOLEAN      NOT NULL DEFAULT TRUE,
   CONSTRAINT pk_tipo_pago         PRIMARY KEY (id_tipo_pago),
-  CONSTRAINT uq_tipo_pago_nombre  UNIQUE (nombre)
+  CONSTRAINT uq_tipo_pago_nombre  UNIQUE (nombre),
+  CONSTRAINT ck_tipo_pago_activo_bool  CHECK (activo IN (0, 1))
 );
 
 -- ---------------------------------------------------------------------
@@ -317,7 +333,9 @@ CREATE TABLE reserva (
                                                AND monto_total = 0 AND tipo_evento IS NOT NULL)),
   -- RN05 (Pendiente → Confirmada), RN10 (Cancelada) y C12 (Vencida).
   -- Solo una reserva confirmada ocupa el espacio (RN06).
-  CONSTRAINT ck_reserva_estado      CHECK (estado IN ('Pendiente', 'Confirmada', 'Cancelada', 'Vencida'))
+  CONSTRAINT ck_reserva_estado      CHECK (estado IN ('Pendiente', 'Confirmada', 'Cancelada', 'Vencida')),
+  CONSTRAINT ck_reserva_lleva_decoracion_bool  CHECK (lleva_decoracion IN (0, 1)),
+  CONSTRAINT ck_reserva_evento_oficial_bool    CHECK (evento_oficial IN (0, 1))
 );
 -- Para el control de superposición y el calendario (búsquedas por horario).
 CREATE INDEX ix_reserva_horario ON reserva (estado, fecha_hora_inicio, fecha_hora_fin);
@@ -410,7 +428,8 @@ CREATE TABLE recuperacion_clave (
   CONSTRAINT pk_recuperacion_clave     PRIMARY KEY (id_recuperacion),
   CONSTRAINT fk_recuperacion_usuario   FOREIGN KEY (id_usuario) REFERENCES usuario (id_usuario),
   CONSTRAINT ck_recuperacion_vence     CHECK (vence > fecha_solicitud),
-  CONSTRAINT ck_recuperacion_intentos  CHECK (intentos <= 5)
+  CONSTRAINT ck_recuperacion_intentos  CHECK (intentos <= 5),
+  CONSTRAINT ck_recuperacion_usado_bool  CHECK (usado IN (0, 1))
 );
 
 -- ---------------------------------------------------------------------

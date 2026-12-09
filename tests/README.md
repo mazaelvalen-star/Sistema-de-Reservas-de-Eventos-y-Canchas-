@@ -3,7 +3,7 @@
 | Prueba | Qué verifica | Dónde está |
 | --- | --- | --- |
 | Automáticas de la API | 242 casos que recorren cada requisito y cada regla de negocio por HTTP. | `PruebasApi/` |
-| Restricciones de la base (MAN-02) | 57 intentos de guardar, cambiar o borrar datos que la base no debe permitir. | `restricciones.sql` |
+| Restricciones de la base (MAN-02) | 67 intentos de guardar, cambiar o borrar datos que la base no debe permitir. | `restricciones.sql` |
 | Vencimiento de reservas (MAN-01) | Que una reserva pendiente que no recibe la seña en 72 horas pasa a `Vencida` y ya no acepta pagos (C12). | Se hace a mano, más abajo. |
 | Recorrido de las pantallas (MAN-03) | Que cada pantalla funcione con la API de verdad: reservar, cobrar, cancelar, cambiar un precio, los permisos de cada perfil, la validación de cada campo, el historial y la recuperación de la clave. | Se hace a mano, más abajo. |
 
@@ -467,8 +467,8 @@ Con la base recién creada, corré el script desde Workbench o desde la consola:
 mysql -u root -p --table -e "source tests/restricciones.sql"
 ```
 
-Muestra una tabla con los 57 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
-`57 de 57 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
+Muestra una tabla con los 67 casos. Todos tienen que decir `OK: rechazado`, y el resumen,
+`67 de 67 casos rechazados por la base`. En la consola de Windows las tildes de esa tabla pueden
 verse mal; en Workbench se ven bien.
 
 Los códigos van de R01 a R38 con saltos: R06, R07, R08 y R19 probaban los perfiles, permisos y usuarios
@@ -480,7 +480,9 @@ cada espacio y los eventos oficiales del gremio. R39 a R61 prueban lo que sumó 
 correcciones de la cátedra: el domicilio con su enumerado, los números y los caracteres de cada campo,
 el armado, la decoración, el ticket, que un pago y el historial no se pueden cambiar ni borrar
 (triggers), el código de recuperación y los clientes dados de baja. R01 a R05 se reescribieron, porque
-en la v9 el domicilio apunta a su dueño y no al revés.
+en la v9 el domicilio apunta a su dueño y no al revés. R62 a R71 (09/12/2026) prueban que cada sí/no
+rechace un 2: MySQL guarda `BOOLEAN` como un número, y solo el `CHECK` lo limita a 0 o 1. En la tabla
+aparecen antes que R60 y R61, que van al final porque dejan de baja a un cliente.
 
 El script no deja nada guardado, pero después hay que recrear la base: los intentos fallidos hacen
 avanzar los id automáticos.
@@ -520,4 +522,5 @@ Anotá cada corrida completa, sobre todo antes de una entrega.
 | --- | --- | --- | --- | --- | --- | --- |
 | 29/11/2026 | Claude, con Matías | 169 de 169 | OK | 34 de 34 | OK | Primera corrida con los paquetes de NuGet de verdad (antes se compilaba contra declaraciones de prueba). MAN-01 con `curl` y la consola de MySQL: la reserva pasó a `Vencida` y el pago de la seña dio 409 `ESTADO`. MAN-03, pasos 1 a 10 y 8 bis a 8 quater, con un navegador automático contra la API real. |
 | 04/12/2026 | Claude, con Matías | 242 de 242 | OK | 57 de 57 | OK | Correcciones de la cátedra del 01/12/2026. MAN-03, pasos 1 a 17, con dos recorridos de un navegador automático contra la API real (60 controles: validación de cada campo, confirmaciones, avisos, historial, recuperación de la clave, bloqueo y clave temporal). Los pedidos del `.http` (0 a 69) dieron todos el código que dicen. |
-|  |  | de 242 |  | de 57 |  |  |
+| 09/12/2026 | Claude, con Matías | 242 de 242 | — | 67 de 67 | — | Los sí/no con su `CHECK` (R62 a R71) y `tarifa.vigente` como `BOOLEAN`. Con el esquema anterior, R62 a R68 y R71 daban «FALLA: la base lo aceptó». MAN-01 y MAN-03 no se repitieron: el cambio no toca la API ni las pantallas. |
+|  |  | de 242 |  | de 67 |  |  |
