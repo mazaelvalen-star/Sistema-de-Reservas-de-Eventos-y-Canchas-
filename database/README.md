@@ -86,7 +86,7 @@ y la API lo devuelve como un error 422 con esa regla:
 Los triggers se crean dentro de un bloque `DELIMITER //`: hay que correr el archivo entero (Workbench,
 `source` o `mysql < archivo`), no copiar y pegar una parte en una consola que no lo entienda.
 
-Para comprobarlas hay un script, `tests/restricciones.sql`, que intenta guardar 57 datos inválidos y
+Para comprobarlas hay un script, `tests/restricciones.sql`, que intenta guardar 67 datos inválidos y
 muestra cuáles rechazó la base. Cómo correrlo está en [`tests/README.md`](../tests/README.md).
 
 La superposición de horarios (RN01) **no** se controla con una restricción: la controla la API dentro de

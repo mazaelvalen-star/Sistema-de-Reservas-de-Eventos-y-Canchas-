@@ -1,9 +1,9 @@
 -- =====================================================================
 --  restricciones.sql — pruebas de las restricciones de la base (MAN-02)
 --
---  Intenta guardar, cambiar o borrar 57 cosas que la base NO debe
+--  Intenta guardar, cambiar o borrar 67 cosas que la base NO debe
 --  permitir y muestra una tabla con el resultado de cada intento. La
---  prueba sale bien si los 57 casos dicen "OK: rechazado".
+--  prueba sale bien si los 67 casos dicen "OK: rechazado".
 --
 --  Cómo correrlo, con la base recién creada:
 --    Workbench:  File > Open SQL Script, y el rayo.
@@ -266,6 +266,38 @@ BEGIN
 
   INSERT INTO recuperacion_clave (id_usuario, codigo_hash, vence, intentos) VALUES (1, 'x', '2099-01-01 00:00:00', 6);
   CALL anotar_caso('R59', 'Código de recuperación con más de 5 intentos, RN29 (ck_recuperacion_intentos)');
+
+  -- Los sí/no (09/12/2026). MySQL guarda BOOLEAN como un número (TINYINT), así que sin su CHECK
+  -- aceptaría un 2, por ejemplo de alguien que piensa «1 = activo, 2 = inactivo».
+  UPDATE cliente SET activo = 2 WHERE id_cliente = 1;
+  CALL anotar_caso('R62', 'Cliente con activo = 2: un sí/no solo vale 0 o 1 (ck_cliente_activo_bool)');
+
+  UPDATE cliente SET es_afiliado = 2 WHERE id_cliente = 1;
+  CALL anotar_caso('R63', 'Cliente con es_afiliado = 2 (ck_cliente_es_afiliado_bool)');
+
+  UPDATE empleado SET activo = 2 WHERE id_empleado = 1;
+  CALL anotar_caso('R64', 'Empleado con activo = 2 (ck_empleado_activo_bool)');
+
+  UPDATE usuario SET activo = 2 WHERE id_usuario = 2;
+  CALL anotar_caso('R65', 'Usuario con activo = 2 (ck_usuario_activo_bool)');
+
+  UPDATE usuario SET debe_cambiar_clave = 2 WHERE id_usuario = 2;
+  CALL anotar_caso('R66', 'Usuario con debe_cambiar_clave = 2 (ck_usuario_debe_cambiar_clave_bool)');
+
+  UPDATE espacio SET habilitado = 2 WHERE id_espacio = 1;
+  CALL anotar_caso('R67', 'Espacio con habilitado = 2 (ck_espacio_habilitado_bool)');
+
+  UPDATE tipo_pago SET activo = 2 WHERE id_tipo_pago = 1;
+  CALL anotar_caso('R68', 'Medio de pago con activo = 2 (ck_tipo_pago_activo_bool)');
+
+  UPDATE reserva SET lleva_decoracion = 2 WHERE id_reserva = 1;
+  CALL anotar_caso('R69', 'Reserva con lleva_decoracion = 2 (ck_reserva_lleva_decoracion_bool)');
+
+  UPDATE reserva SET evento_oficial = 2 WHERE id_reserva = 1;
+  CALL anotar_caso('R70', 'Reserva con evento_oficial = 2 (ck_reserva_evento_oficial_bool)');
+
+  INSERT INTO recuperacion_clave (id_usuario, codigo_hash, vence, usado) VALUES (1, 'x', '2099-01-01 00:00:00', 2);
+  CALL anotar_caso('R71', 'Código de recuperación con usado = 2 (ck_recuperacion_usado_bool)');
 
   -- Cliente dado de baja (RN11). Va al final, porque deja de baja al cliente 2.
   UPDATE cliente SET activo = FALSE WHERE id_cliente = 2;
