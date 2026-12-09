@@ -63,7 +63,7 @@ public class AuthService
         if (usuario.BloqueadoHasta > ahora)
             throw new NoAutorizadoException("BLOQUEADO",
                 $"Por seguridad, el usuario está bloqueado hasta las {usuario.BloqueadoHasta:HH:mm} por varias claves incorrectas seguidas. " +
-                "Esperá, recuperá la clave con «¿Olvidaste tu clave?» o pedile al administrador una clave temporal.");
+                "Esperá, recuperá la clave con «¿Te olvidaste la clave?» o pedile al administrador una clave temporal.");
 
         // La clave no se guarda: se compara el hash de lo que escribió con el hash guardado.
         var resultado = _hasher.VerifyHashedPassword(usuario, usuario.ClaveHash, dto.Clave);

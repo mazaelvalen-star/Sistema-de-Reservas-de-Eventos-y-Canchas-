@@ -168,10 +168,11 @@ Las respuestas del complejo del 29/11/2026:
 - [der-v9.png](der-v9.png): el DER lógico v9 en notación pata de gallo, con las 17 tablas, sus claves y sus
   relaciones. Lo agregado o cambiado en la v9 lleva la marca `v9`. [der-v9.svg](der-v9.svg) es el mismo
   dibujo en vectores: se abre con el navegador y se puede ampliar sin que se pixele.
-- [der-chen-v8.png](der-chen-v8.png): el DER conceptual de la v8, con rectángulos, rombos y óvalos.
-  [der-chen-v8.drawio](der-chen-v8.drawio) es el mismo diagrama para abrir y editar en
-  [draw.io](https://app.diagrams.net). Para la v9 hay que sumarle lo que dice «Qué cambió respecto de la
-  v8».
+- [der-chen-v9.png](der-chen-v9.png): el DER conceptual de la v9, con rectángulos, rombos y óvalos. Lo
+  agregado en la v9 lleva la marca `v9`. [der-chen-v9.drawio](der-chen-v9.drawio) es el mismo diagrama
+  para abrir y editar en [draw.io](https://app.diagrams.net).
+- [der-chen-v8.png](der-chen-v8.png) y [der-chen-v8.drawio](der-chen-v8.drawio): el conceptual de la v8,
+  para comparar.
 - [der-v8.png](der-v8.png): el DER lógico de la v8, para comparar.
 - Para ver el diagrama en MySQL Workbench: crear la base con `01_esquema.sql` y usar
   *Database > Reverse Engineer*.
